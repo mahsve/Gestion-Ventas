@@ -17,6 +17,7 @@ Versión actual: **1.1.0+2**.
 - **Recordatorios de pago por WhatsApp:** desde la lista de deudores o la ficha del cliente, con un mensaje editable que incluye saldo en USD, equivalente en Bs, tasa del día y detalle de ventas. Se puede abrir WhatsApp con el mensaje listo (gratis, desde tu número) o enviar automáticamente con Green API (opcional, plan gratuito limitado).
 - **Respaldo en Google Drive:** subida manual y automática opcional de un JSON con todos los movimientos e imágenes de productos.
 - **Nombre del negocio configurable:** se usa en el inicio y como firma en los recordatorios.
+- **Icono de la app:** caja registradora en la paleta verde azulada, con versiones para Android (icono adaptativo y clásico) e iOS. Los fuentes vectoriales están en `assets/icon/` y se generan con `dart run flutter_launcher_icons`.
 
 ## Qué incluye
 

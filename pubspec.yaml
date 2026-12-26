@@ -1,7 +1,7 @@
 name: inventario_app
 description: "Inventario, catálogo, clientes, ventas a crédito y tasa BCV."
 publish_to: 'none'
-version: 1.1.0+2
+version: 1.2.0+3
 
 environment:
   sdk: ^3.11.5

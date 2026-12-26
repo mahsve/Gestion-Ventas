@@ -173,7 +173,7 @@ void main() {
         final payload =
             jsonDecode(utf8.decode(bundle.bytes)) as Map<String, dynamic>;
         expect(payload['app'], 'inventario_app');
-        expect(payload['schema_version'], 2);
+        expect(payload['schema_version'], 3);
         expect(payload['backup_version'], 1);
         expect(payload['generated_at'], generatedAt.toUtc().toIso8601String());
         expect(payload['summary'], bundle.counts);

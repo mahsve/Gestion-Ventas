@@ -11,6 +11,7 @@ Future<Product?> showProductPickerSheet(
   BuildContext context, {
   required List<Product> products,
   required double rate,
+  bool ignoreStock = false,
 }) {
   return showModalBottomSheet<Product>(
     context: context,
@@ -23,7 +24,11 @@ Future<Product?> showProductPickerSheet(
         padding: EdgeInsets.only(bottom: insets),
         child: SizedBox(
           height: available * 0.82,
-          child: _ProductPickerSheet(products: products, rate: rate),
+          child: _ProductPickerSheet(
+            products: products,
+            rate: rate,
+            ignoreStock: ignoreStock,
+          ),
         ),
       );
     },
@@ -31,10 +36,15 @@ Future<Product?> showProductPickerSheet(
 }
 
 class _ProductPickerSheet extends StatefulWidget {
-  const _ProductPickerSheet({required this.products, required this.rate});
+  const _ProductPickerSheet({
+    required this.products,
+    required this.rate,
+    required this.ignoreStock,
+  });
 
   final List<Product> products;
   final double rate;
+  final bool ignoreStock;
 
   @override
   State<_ProductPickerSheet> createState() => _ProductPickerSheetState();
@@ -82,7 +92,9 @@ class _ProductPickerSheetState extends State<_ProductPickerSheet> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Toca un producto para sumarlo a la venta.',
+                widget.ignoreStock
+                    ? 'Venta histórica: no se descontará inventario, puedes elegir cualquier producto.'
+                    : 'Toca un producto para sumarlo a la venta.',
                 style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
               ),
               const SizedBox(height: 12),
@@ -134,9 +146,10 @@ class _ProductPickerSheetState extends State<_ProductPickerSheet> {
                     return _PickerTile(
                       product: product,
                       rate: widget.rate,
-                      onTap: product.stock <= 0
-                          ? null
-                          : () => Navigator.of(context).pop(product),
+                      ignoreStock: widget.ignoreStock,
+                      onTap: widget.ignoreStock || product.stock > 0
+                          ? () => Navigator.of(context).pop(product)
+                          : null,
                     );
                   },
                 ),
@@ -150,19 +163,21 @@ class _PickerTile extends StatelessWidget {
   const _PickerTile({
     required this.product,
     required this.rate,
+    required this.ignoreStock,
     required this.onTap,
   });
 
   final Product product;
   final double rate;
+  final bool ignoreStock;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final out = product.stock <= 0;
-    final stockColor = out
-        ? AppColors.danger
+    final out = !ignoreStock && product.stock <= 0;
+    final stockColor = product.stock <= 0
+        ? (ignoreStock ? AppColors.amber : AppColors.danger)
         : product.isLowStock
         ? AppColors.amber
         : AppColors.success;

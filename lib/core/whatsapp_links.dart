@@ -43,3 +43,13 @@ Uri buildWhatsAppWebUri(String phoneDigits, String message) {
     'https://wa.me/$phoneDigits?text=${Uri.encodeComponent(message)}',
   );
 }
+
+/// Abre WhatsApp para elegir un contacto y enviarle el mensaje.
+Uri buildWhatsAppContactPickerAppUri(String message) {
+  return Uri.parse('whatsapp://send?text=${Uri.encodeComponent(message)}');
+}
+
+/// Fallback web para elegir un contacto de WhatsApp.
+Uri buildWhatsAppContactPickerWebUri(String message) {
+  return Uri.parse('https://wa.me/?text=${Uri.encodeComponent(message)}');
+}

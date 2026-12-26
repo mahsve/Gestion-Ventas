@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_theme.dart';
 import '../../core/formatters.dart';
 import '../../core/reminder_message.dart';
+import '../../core/whatsapp_launcher.dart';
 import '../../core/whatsapp_links.dart';
 import '../../data/exceptions.dart';
 import '../../data/green_api_service.dart';
@@ -114,25 +114,7 @@ class _ReminderSheetState extends State<_ReminderSheet> {
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
 
-    var opened = false;
-    try {
-      opened = await launchUrl(
-        buildWhatsAppAppUri(phone, message),
-        mode: LaunchMode.externalApplication,
-      );
-    } catch (_) {
-      opened = false;
-    }
-    if (!opened) {
-      try {
-        opened = await launchUrl(
-          buildWhatsAppWebUri(phone, message),
-          mode: LaunchMode.externalApplication,
-        );
-      } catch (_) {
-        opened = false;
-      }
-    }
+    final opened = await launchWhatsApp(phoneDigits: phone, message: message);
 
     if (!mounted) return;
     setState(() => _openingWhatsApp = false);

@@ -358,6 +358,10 @@ class InventoryRepository {
   ///   [PaymentTypes.contado].
   /// - En una venta de contado se registra automáticamente el pago completo.
   /// - En una venta a crédito se puede registrar un abono inicial opcional.
+  /// - [discountType] puede ser [DiscountTypes.porcentaje] (valor 0-100) o
+  ///   [DiscountTypes.monto] (valor en USD). El descuento se aplica al subtotal.
+  /// - Si [deductsInventory] es `false`, la venta no valida ni descuenta stock
+  ///   (útil para registrar ventas antiguas).
   /// - Los precios se toman de la base de datos para evitar inconsistencias.
   Future<int> createSale({
     required int? clientId,
@@ -367,6 +371,9 @@ class InventoryRepository {
     String? note,
     int initialPaymentUsdCents = 0,
     String paymentMethod = 'efectivo',
+    String? discountType,
+    double? discountValue,
+    bool deductsInventory = true,
     DateTime? now,
   }) async {
     if (paymentType != PaymentTypes.credito &&
@@ -395,6 +402,15 @@ class InventoryRepository {
     }
     if (!paymentMethodLabels.containsKey(paymentMethod)) {
       throw const ValidationException('Método de pago no válido.');
+    }
+    if (discountType != null && !discountTypeLabels.containsKey(discountType)) {
+      throw const ValidationException('Tipo de descuento no válido.');
+    }
+    if (discountType != null &&
+        (discountValue == null ||
+            !discountValue.isFinite ||
+            discountValue < 0)) {
+      throw const ValidationException('El descuento no es válido.');
     }
 
     final timestamp = (now ?? DateTime.now()).toUtc().toIso8601String();
@@ -431,7 +447,7 @@ class InventoryRepository {
       }
 
       final prepared = <_PreparedLine>[];
-      var totalUsdCents = 0;
+      var subtotalUsdCents = 0;
 
       for (final entry in quantities.entries) {
         final productRows = await txn.query(
@@ -448,16 +464,18 @@ class InventoryRepository {
         }
         final product = productRows.first;
         final name = product['name'] as String;
-        if (product['active'] != 1) {
-          throw ValidationException(
-            '"$name" está inactivo y no se puede vender.',
-          );
-        }
-        final available = product['stock'] as int;
-        if (available < entry.value) {
-          throw ValidationException(
-            'Stock insuficiente para "$name". Disponible: $available.',
-          );
+        if (deductsInventory) {
+          if (product['active'] != 1) {
+            throw ValidationException(
+              '"$name" está inactivo y no se puede vender.',
+            );
+          }
+          final available = product['stock'] as int;
+          if (available < entry.value) {
+            throw ValidationException(
+              'Stock insuficiente para "$name". Disponible: $available.',
+            );
+          }
         }
         final price = product['price_usd_cents'] as int;
         final subtotal = price * entry.value;
@@ -470,15 +488,50 @@ class InventoryRepository {
             subtotalUsdCents: subtotal,
           ),
         );
-        totalUsdCents += subtotal;
+        subtotalUsdCents += subtotal;
       }
 
-      if (totalUsdCents <= 0) {
+      if (subtotalUsdCents <= 0) {
         throw const ValidationException(
-          'El total de la venta debe ser mayor a cero.',
+          'El subtotal de la venta debe ser mayor a cero.',
         );
       }
 
+      var discountUsdCents = 0;
+      String? storedDiscountType;
+      double? storedDiscountValue;
+      if (discountType != null && (discountValue ?? 0) > 0) {
+        final value = discountValue!;
+        if (discountType == DiscountTypes.porcentaje) {
+          if (value >= 100) {
+            throw const ValidationException(
+              'El descuento por porcentaje debe ser menor a 100 %.',
+            );
+          }
+          discountUsdCents = (subtotalUsdCents * value / 100).round();
+        } else {
+          discountUsdCents = (value * 100).round();
+          if (discountUsdCents > subtotalUsdCents) {
+            throw ValidationException(
+              'El descuento no puede superar el subtotal '
+              '(${Money.usd(subtotalUsdCents)}).',
+            );
+          }
+        }
+        if (discountUsdCents >= subtotalUsdCents) {
+          throw const ValidationException(
+            'El descuento debe ser menor al subtotal de la venta.',
+          );
+        }
+        if (discountUsdCents > 0) {
+          storedDiscountType = discountType;
+          storedDiscountValue = discountType == DiscountTypes.monto
+              ? discountUsdCents / 100
+              : value;
+        }
+      }
+
+      final totalUsdCents = subtotalUsdCents - discountUsdCents;
       final totalVesCents = vesCentsFromUsd(totalUsdCents, exchangeRate);
       final isCredit = paymentType == PaymentTypes.credito;
 
@@ -492,6 +545,11 @@ class InventoryRepository {
         'client_id': clientId,
         'payment_type': paymentType,
         'exchange_rate': exchangeRate,
+        'subtotal_usd_cents': subtotalUsdCents,
+        'discount_usd_cents': discountUsdCents,
+        'discount_type': storedDiscountType,
+        'discount_value': storedDiscountValue,
+        'deducts_inventory': deductsInventory ? 1 : 0,
         'total_usd_cents': totalUsdCents,
         'total_ves_cents': totalVesCents,
         'note': _clean(note),
@@ -510,6 +568,8 @@ class InventoryRepository {
           'unit_price_usd_cents': line.unitPriceUsdCents,
           'subtotal_usd_cents': line.subtotalUsdCents,
         });
+
+        if (!deductsInventory) continue;
 
         final updated = await txn.rawUpdate(
           'UPDATE products SET stock = stock - ?, updated_at = ? '
@@ -633,7 +693,7 @@ class InventoryRepository {
     await _db.transaction((txn) async {
       final saleRows = await txn.query(
         'sales',
-        columns: ['id', 'status'],
+        columns: ['id', 'status', 'deducts_inventory'],
         where: 'id = ?',
         whereArgs: [saleId],
         limit: 1,
@@ -645,31 +705,39 @@ class InventoryRepository {
         throw const ValidationException('La venta ya está anulada.');
       }
 
-      final itemRows = await txn.query(
-        'sale_items',
-        columns: ['product_id', 'quantity'],
-        where: 'sale_id = ?',
-        whereArgs: [saleId],
-      );
+      // Las ventas históricas nunca descontaron inventario, por lo que
+      // tampoco deben devolver stock al anularse.
+      final deductsInventory =
+          ((saleRows.first['deducts_inventory'] as int?) ?? 1) == 1;
 
-      for (final item in itemRows) {
-        final productId = item['product_id'] as int?;
-        final quantity = item['quantity'] as int;
-        if (productId == null) continue;
-
-        final updated = await txn.rawUpdate(
-          'UPDATE products SET stock = stock + ?, updated_at = ? WHERE id = ?',
-          [quantity, timestamp, productId],
+      if (deductsInventory) {
+        final itemRows = await txn.query(
+          'sale_items',
+          columns: ['product_id', 'quantity'],
+          where: 'sale_id = ?',
+          whereArgs: [saleId],
         );
-        if (updated > 0) {
-          await txn.insert('stock_movements', {
-            'product_id': productId,
-            'delta': quantity,
-            'type': StockMovementTypes.devolucion,
-            'reason': 'Anulación de venta #$saleId',
-            'reference_id': saleId,
-            'created_at': timestamp,
-          });
+
+        for (final item in itemRows) {
+          final productId = item['product_id'] as int?;
+          final quantity = item['quantity'] as int;
+          if (productId == null) continue;
+
+          final updated = await txn.rawUpdate(
+            'UPDATE products SET stock = stock + ?, updated_at = ? '
+            'WHERE id = ?',
+            [quantity, timestamp, productId],
+          );
+          if (updated > 0) {
+            await txn.insert('stock_movements', {
+              'product_id': productId,
+              'delta': quantity,
+              'type': StockMovementTypes.devolucion,
+              'reason': 'Anulación de venta #$saleId',
+              'reference_id': saleId,
+              'created_at': timestamp,
+            });
+          }
         }
       }
 

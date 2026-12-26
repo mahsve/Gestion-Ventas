@@ -69,6 +69,9 @@ class SalesController extends ChangeNotifier {
     String? note,
     int initialPaymentUsdCents = 0,
     String paymentMethod = 'efectivo',
+    String? discountType,
+    double? discountValue,
+    bool deductsInventory = true,
   }) async {
     final id = await _repository.createSale(
       clientId: clientId,
@@ -78,6 +81,9 @@ class SalesController extends ChangeNotifier {
       note: note,
       initialPaymentUsdCents: initialPaymentUsdCents,
       paymentMethod: paymentMethod,
+      discountType: discountType,
+      discountValue: discountValue,
+      deductsInventory: deductsInventory,
     );
     await load();
     return id;

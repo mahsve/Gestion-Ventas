@@ -209,7 +209,7 @@ void main() {
         final snapshot = await repository.exportBackupSnapshot();
 
         expect(snapshot['app'], 'inventario_app');
-        expect(snapshot['schema_version'], 2);
+        expect(snapshot['schema_version'], 3);
         expect(snapshot['counts'], {
           'products': 1,
           'clients': 1,
@@ -230,7 +230,7 @@ void main() {
     );
   });
 
-  group('Migración de base de datos v1 a v2', () {
+  group('Migraciones de base de datos', () {
     late Directory tempDir;
 
     setUp(() async {
@@ -241,97 +241,195 @@ void main() {
       if (await tempDir.exists()) await tempDir.delete(recursive: true);
     });
 
-    test('agrega columnas e índice sin perder productos existentes', () async {
-      final path = '${tempDir.path}/inventario_v1.db';
-      final oldDb = await databaseFactoryFfiNoIsolate.openDatabase(
-        path,
-        options: OpenDatabaseOptions(
-          version: 1,
-          onCreate: (db, version) async {
-            await db.execute('''
-              CREATE TABLE products (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                category TEXT,
-                sku TEXT,
-                description TEXT,
-                price_usd_cents INTEGER NOT NULL,
-                cost_usd_cents INTEGER,
-                stock INTEGER NOT NULL DEFAULT 0,
-                min_stock INTEGER NOT NULL DEFAULT 0,
-                active INTEGER NOT NULL DEFAULT 1,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-              )
-            ''');
-            await db.insert('products', {
-              'name': 'Producto v1',
-              'price_usd_cents': 1500,
-              'stock': 4,
-              'min_stock': 1,
-              'active': 1,
-              'created_at': now.toUtc().toIso8601String(),
-              'updated_at': now.toUtc().toIso8601String(),
-            });
-          },
-        ),
-      );
-      await oldDb.close();
+    Future<void> createLegacySalesTable(
+      Database db, {
+      required bool withV2ProductColumns,
+    }) async {
+      await db.execute('''
+        CREATE TABLE products (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          category TEXT,
+          sku TEXT,
+          ${withV2ProductColumns ? 'barcode TEXT, image_path TEXT,' : ''}
+          description TEXT,
+          price_usd_cents INTEGER NOT NULL,
+          cost_usd_cents INTEGER,
+          stock INTEGER NOT NULL DEFAULT 0,
+          min_stock INTEGER NOT NULL DEFAULT 0,
+          active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+      ''');
+      await db.execute('''
+        CREATE TABLE sales (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          client_id INTEGER,
+          payment_type TEXT NOT NULL,
+          exchange_rate REAL NOT NULL,
+          total_usd_cents INTEGER NOT NULL,
+          total_ves_cents INTEGER NOT NULL,
+          note TEXT,
+          status TEXT NOT NULL DEFAULT 'activa',
+          voided_at TEXT,
+          void_reason TEXT,
+          created_at TEXT NOT NULL
+        )
+      ''');
+      await db.insert('products', {
+        'name': 'Producto legacy',
+        'price_usd_cents': 1500,
+        'stock': 4,
+        'min_stock': 1,
+        'active': 1,
+        if (withV2ProductColumns) 'barcode': 'LEGACY-1',
+        if (withV2ProductColumns) 'image_path': 'product_images/legacy.jpg',
+        'created_at': now.toUtc().toIso8601String(),
+        'updated_at': now.toUtc().toIso8601String(),
+      });
+      await db.insert('sales', {
+        'payment_type': 'credito',
+        'exchange_rate': 100.0,
+        'total_usd_cents': 3000,
+        'total_ves_cents': 300000,
+        'status': 'activa',
+        'created_at': now.toUtc().toIso8601String(),
+      });
+    }
 
-      final upgraded = await AppDatabase.open(
-        factory: databaseFactoryFfiNoIsolate,
-        path: path,
-      );
-      final repository = InventoryRepository(upgraded);
+    test(
+      'v1 a v3 agrega columnas de productos y ventas sin perder datos',
+      () async {
+        final path = '${tempDir.path}/inventario_v1.db';
+        final oldDb = await databaseFactoryFfiNoIsolate.openDatabase(
+          path,
+          options: OpenDatabaseOptions(
+            version: 1,
+            onCreate: (db, version) =>
+                createLegacySalesTable(db, withV2ProductColumns: false),
+          ),
+        );
+        await oldDb.close();
 
-      final products = await repository.getProducts();
-      expect(products, hasLength(1));
-      expect(products.single.name, 'Producto v1');
-      expect(products.single.stock, 4);
-      expect(products.single.barcode, isNull);
-      expect(products.single.imagePath, isNull);
+        final upgraded = await AppDatabase.open(
+          factory: databaseFactoryFfiNoIsolate,
+          path: path,
+        );
+        final repository = InventoryRepository(upgraded);
 
-      final columns = await upgraded.db.rawQuery('PRAGMA table_info(products)');
-      final columnNames = columns.map((row) => row['name']).toSet();
-      expect(columnNames, containsAll(['barcode', 'image_path']));
+        expect(await upgraded.db.getVersion(), 3);
 
-      final indexes = await upgraded.db.rawQuery(
-        "PRAGMA index_list('products')",
-      );
-      expect(
-        indexes.any((row) => row['name'] == 'idx_products_barcode'),
-        isTrue,
-      );
+        final products = await repository.getProducts();
+        expect(products, hasLength(1));
+        expect(products.single.name, 'Producto legacy');
+        expect(products.single.stock, 4);
+        expect(products.single.barcode, isNull);
+        expect(products.single.imagePath, isNull);
 
-      // El índice único parcial impide códigos repetidos.
-      await expectLater(
-        upgraded.db.insert('products', {
-          'name': 'Duplicado',
-          'barcode': 'ABC',
-          'price_usd_cents': 100,
-          'stock': 0,
-          'min_stock': 0,
-          'active': 1,
-          'created_at': now.toUtc().toIso8601String(),
-          'updated_at': now.toUtc().toIso8601String(),
-        }),
-        completes,
-      );
-      await expectLater(
-        upgraded.db.insert('products', {
-          'name': 'Duplicado 2',
-          'barcode': 'ABC',
-          'price_usd_cents': 100,
-          'stock': 0,
-          'min_stock': 0,
-          'active': 1,
-          'created_at': now.toUtc().toIso8601String(),
-          'updated_at': now.toUtc().toIso8601String(),
-        }),
-        throwsA(isA<DatabaseException>()),
-      );
+        final productColumns = await upgraded.db.rawQuery(
+          'PRAGMA table_info(products)',
+        );
+        final productColumnNames = productColumns
+            .map((row) => row['name'])
+            .toSet();
+        expect(productColumnNames, containsAll(['barcode', 'image_path']));
 
-      await upgraded.close();
-    });
+        final indexes = await upgraded.db.rawQuery(
+          "PRAGMA index_list('products')",
+        );
+        expect(
+          indexes.any((row) => row['name'] == 'idx_products_barcode'),
+          isTrue,
+        );
+
+        final saleColumns = await upgraded.db.rawQuery(
+          'PRAGMA table_info(sales)',
+        );
+        final saleColumnNames = saleColumns.map((row) => row['name']).toSet();
+        expect(
+          saleColumnNames,
+          containsAll([
+            'subtotal_usd_cents',
+            'discount_usd_cents',
+            'discount_type',
+            'discount_value',
+            'deducts_inventory',
+          ]),
+        );
+
+        final legacySale = (await upgraded.db.query('sales')).single;
+        expect(legacySale['subtotal_usd_cents'], 3000);
+        expect(legacySale['discount_usd_cents'], 0);
+        expect(legacySale['discount_type'], isNull);
+        expect(legacySale['discount_value'], isNull);
+        expect(legacySale['deducts_inventory'], 1);
+
+        // El índice único parcial impide códigos repetidos.
+        await expectLater(
+          upgraded.db.insert('products', {
+            'name': 'Duplicado',
+            'barcode': 'ABC',
+            'price_usd_cents': 100,
+            'stock': 0,
+            'min_stock': 0,
+            'active': 1,
+            'created_at': now.toUtc().toIso8601String(),
+            'updated_at': now.toUtc().toIso8601String(),
+          }),
+          completes,
+        );
+        await expectLater(
+          upgraded.db.insert('products', {
+            'name': 'Duplicado 2',
+            'barcode': 'ABC',
+            'price_usd_cents': 100,
+            'stock': 0,
+            'min_stock': 0,
+            'active': 1,
+            'created_at': now.toUtc().toIso8601String(),
+            'updated_at': now.toUtc().toIso8601String(),
+          }),
+          throwsA(isA<DatabaseException>()),
+        );
+
+        await upgraded.close();
+      },
+    );
+
+    test(
+      'v2 a v3 conserva productos y marca ventas viejas como normales',
+      () async {
+        final path = '${tempDir.path}/inventario_v2.db';
+        final oldDb = await databaseFactoryFfiNoIsolate.openDatabase(
+          path,
+          options: OpenDatabaseOptions(
+            version: 2,
+            onCreate: (db, version) =>
+                createLegacySalesTable(db, withV2ProductColumns: true),
+          ),
+        );
+        await oldDb.close();
+
+        final upgraded = await AppDatabase.open(
+          factory: databaseFactoryFfiNoIsolate,
+          path: path,
+        );
+        final repository = InventoryRepository(upgraded);
+
+        expect(await upgraded.db.getVersion(), 3);
+        final product = (await repository.getProducts()).single;
+        expect(product.barcode, 'LEGACY-1');
+        expect(product.imagePath, 'product_images/legacy.jpg');
+
+        final legacySale = (await upgraded.db.query('sales')).single;
+        expect(legacySale['total_usd_cents'], 3000);
+        expect(legacySale['subtotal_usd_cents'], 3000);
+        expect(legacySale['discount_usd_cents'], 0);
+        expect(legacySale['deducts_inventory'], 1);
+
+        await upgraded.close();
+      },
+    );
   });
 }

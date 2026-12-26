@@ -7,6 +7,7 @@ import '../../data/exceptions.dart';
 import '../../data/models.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/settings_controller.dart';
+import '../catalog_share/catalog_share_screen.dart';
 import '../widgets/common.dart';
 import '../widgets/product_image.dart';
 import 'product_form_screen.dart';
@@ -123,7 +124,21 @@ class _ProductsScreenState extends State<ProductsScreen> {
     }).toList();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Catálogo')),
+      appBar: AppBar(
+        title: const Text('Catálogo'),
+        actions: [
+          IconButton(
+            tooltip: 'Compartir catálogo por WhatsApp',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const CatalogShareScreen(),
+              ),
+            ),
+            icon: const Icon(Icons.share_outlined),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'productos-fab',
         onPressed: () => _openForm(),

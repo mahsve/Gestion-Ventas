@@ -63,12 +63,15 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
   }
 
   Future<void> _voidSale(Sale sale) async {
+    final inventoryNote = sale.deductsInventory
+        ? 'Los productos volverán al inventario.'
+        : 'Esta venta no descontó inventario, así que el stock no cambiará.';
     final confirmed = await showConfirmDialog(
       context,
       title: '¿Anular la venta #${sale.id}?',
       message: sale.isPending
-          ? 'La venta dejará de contar en ingresos y cuentas por cobrar. Los productos volverán al inventario. Los abonos ya registrados se conservarán solo como historial.'
-          : 'La venta dejará de contar en ingresos y los productos volverán al inventario. Esta acción no se puede deshacer.',
+          ? 'La venta dejará de contar en ingresos y cuentas por cobrar. $inventoryNote Los abonos ya registrados se conservarán solo como historial.'
+          : 'La venta dejará de contar en ingresos. $inventoryNote Esta acción no se puede deshacer.',
       confirmLabel: 'Anular venta',
       destructive: true,
     );
@@ -85,7 +88,12 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
       await _load();
       if (!mounted) return;
       maybeAutoBackup(context);
-      showSnackOn(messenger, 'Venta anulada y stock devuelto.');
+      showSnackOn(
+        messenger,
+        sale.deductsInventory
+            ? 'Venta anulada y stock devuelto.'
+            : 'Venta anulada. El stock no cambió porque era una venta histórica.',
+      );
     } catch (error) {
       if (!mounted) return;
       showAppSnack(context, friendlyError(error), isError: true);
@@ -397,6 +405,54 @@ class _SaleSummaryCard extends StatelessWidget {
           const SizedBox(height: 16),
           const Divider(height: 1),
           const SizedBox(height: 16),
+          if (sale.hasDiscount) ...[
+            Row(
+              children: [
+                Text(
+                  'Subtotal',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  Money.usd(sale.subtotalUsdCents),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 5),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _discountLabel(sale),
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF166534),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '- ${Money.usd(sale.discountUsdCents)}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF166534),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
           Text(
             'TOTAL DE LA VENTA',
             style: TextStyle(
@@ -450,6 +506,13 @@ class _SaleSummaryCard extends StatelessWidget {
                 color: AppColors.brandDark,
                 background: const Color(0xFFDCEFEC),
               ),
+              if (!sale.deductsInventory)
+                const _Tag(
+                  icon: Icons.history_rounded,
+                  label: 'Venta histórica · sin descontar inventario',
+                  color: Color(0xFF7A4300),
+                  background: Color(0xFFFFF7EA),
+                ),
             ],
           ),
           if (!sale.isVoided && sale.isPending) ...[
@@ -579,12 +642,16 @@ class _Tag extends StatelessWidget {
         children: [
           Icon(icon, size: 14, color: color),
           const SizedBox(width: 5),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w700,
-              color: color,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
             ),
           ),
         ],
@@ -864,4 +931,19 @@ class _PaymentBar extends StatelessWidget {
       ),
     );
   }
+}
+
+String _discountLabel(Sale sale) {
+  if (sale.discountType == DiscountTypes.porcentaje &&
+      sale.discountValue != null) {
+    final value = sale.discountValue!;
+    final text = value == value.roundToDouble()
+        ? value.toStringAsFixed(0)
+        : value
+              .toStringAsFixed(2)
+              .replaceFirst(RegExp(r'0+$'), '')
+              .replaceFirst(RegExp(r'\.$'), '');
+    return 'Descuento ($text %)';
+  }
+  return 'Descuento (${Money.usd(sale.discountUsdCents)})';
 }

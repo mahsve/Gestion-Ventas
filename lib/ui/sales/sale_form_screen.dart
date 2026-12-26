@@ -27,6 +27,24 @@ class _CartLine {
   int get subtotalUsdCents => product.priceUsdCents * quantity;
 }
 
+class _SaleDiscount {
+  const _SaleDiscount({
+    this.type,
+    this.value,
+    this.cents = 0,
+    this.error,
+    this.empty = false,
+  });
+
+  final String? type;
+  final double? value;
+  final int cents;
+  final String? error;
+  final bool empty;
+
+  bool get hasError => error != null || empty;
+}
+
 /// Pantalla para registrar una venta.
 ///
 /// Por defecto la venta es a crédito. El usuario puede cambiarla a contado
@@ -43,6 +61,7 @@ class SaleFormScreen extends StatefulWidget {
 class _SaleFormScreenState extends State<SaleFormScreen> {
   final _formKey = GlobalKey<FormState>();
   final _initialPaymentController = TextEditingController();
+  final _discountController = TextEditingController();
   final _noteController = TextEditingController();
 
   final List<_CartLine> _items = [];
@@ -50,6 +69,8 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
   int? _clientId;
   String _paymentType = PaymentTypes.credito;
   String _paymentMethod = 'efectivo';
+  String? _discountType;
+  bool _deductInventory = true;
   bool _saving = false;
   String? _clientError;
   String? _formError;
@@ -63,12 +84,65 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
   @override
   void dispose() {
     _initialPaymentController.dispose();
+    _discountController.dispose();
     _noteController.dispose();
     super.dispose();
   }
 
-  int get _totalUsdCents =>
+  int get _subtotalUsdCents =>
       _items.fold(0, (sum, line) => sum + line.subtotalUsdCents);
+
+  _SaleDiscount _calculateDiscount() {
+    final type = _discountType;
+    if (type == null) return const _SaleDiscount();
+
+    final raw = _discountController.text.trim();
+    if (raw.isEmpty) return _SaleDiscount(type: type, empty: true);
+
+    // parseUsdToCents devuelve el valor multiplicado por 100: para porcentaje
+    // son centésimas de porcentaje (10,5 % -> 1050) y para monto son centavos.
+    final parsed = parseUsdToCents(raw);
+    if (parsed == null || parsed <= 0) {
+      return _SaleDiscount(
+        type: type,
+        error: 'Ingresa un descuento mayor a cero.',
+      );
+    }
+
+    final subtotal = _subtotalUsdCents;
+    if (type == DiscountTypes.porcentaje) {
+      if (parsed >= 10000) {
+        return _SaleDiscount(
+          type: type,
+          error: 'El porcentaje debe ser menor a 100 %.',
+        );
+      }
+      final cents = (subtotal * parsed / 10000).round();
+      if (subtotal > 0 && cents >= subtotal) {
+        return _SaleDiscount(
+          type: type,
+          error: 'El descuento debe ser menor al subtotal.',
+        );
+      }
+      return _SaleDiscount(type: type, value: parsed / 100, cents: cents);
+    }
+
+    if (parsed >= subtotal) {
+      return _SaleDiscount(
+        type: type,
+        error: subtotal <= 0
+            ? 'Agrega productos antes de aplicar un descuento.'
+            : 'El descuento debe ser menor al subtotal (${Money.usd(subtotal)}).',
+      );
+    }
+    return _SaleDiscount(type: type, value: parsed / 100, cents: parsed);
+  }
+
+  int get _totalUsdCents {
+    final discount = _calculateDiscount();
+    final discountCents = discount.hasError ? 0 : discount.cents;
+    return math.max(0, _subtotalUsdCents - discountCents);
+  }
 
   int get _initialPaymentUsdCents {
     if (_paymentType != PaymentTypes.credito) return 0;
@@ -85,6 +159,7 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
       context,
       products: catalog.activeProducts,
       rate: rate,
+      ignoreStock: !_deductInventory,
     );
     if (product == null || !mounted) return;
     _addToCart(product);
@@ -97,12 +172,12 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
       final index = _items.indexWhere((line) => line.product.id == product.id);
       if (index >= 0) {
         final line = _items[index];
-        if (line.quantity >= product.stock) {
+        if (_deductInventory && line.quantity >= product.stock) {
           issue = 'Solo hay ${product.stock} unidades de "${product.name}".';
         } else {
           line.quantity += 1;
         }
-      } else if (product.stock > 0) {
+      } else if (!_deductInventory || product.stock > 0) {
         _items.add(_CartLine(product: product));
       } else {
         issue = '"${product.name}" no tiene stock disponible.';
@@ -129,7 +204,7 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
       );
       return;
     }
-    if (product.stock <= 0) {
+    if (_deductInventory && product.stock <= 0) {
       showAppSnack(
         context,
         '"${product.name}" no tiene stock disponible.',
@@ -141,7 +216,7 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
   }
 
   void _increment(_CartLine line) {
-    if (line.quantity >= line.product.stock) {
+    if (_deductInventory && line.quantity >= line.product.stock) {
       showAppSnack(
         context,
         'Solo hay ${line.product.stock} unidades de "${line.product.name}".',
@@ -151,6 +226,15 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
     }
     setState(() {
       line.quantity += 1;
+      _formError = null;
+    });
+  }
+
+  void _onDiscountTypeChanged(String? type) {
+    if (_discountType == type) return;
+    setState(() {
+      _discountType = type;
+      _discountController.clear();
       _formError = null;
     });
   }
@@ -228,6 +312,7 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
         clients.activeClients.any((client) => client.id == _clientId)
         ? _clientId
         : null;
+    final discount = _calculateDiscount();
 
     String? error;
     String? clientError;
@@ -240,6 +325,10 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
         selectedClientId == null) {
       clientError = 'Selecciona un cliente para la venta a crédito.';
       error = clientError;
+    } else if (discount.hasError) {
+      error = discount.empty
+          ? 'Ingresa el valor del descuento o selecciona Sin descuento.'
+          : discount.error;
     }
 
     final formValid = _formKey.currentState?.validate() ?? false;
@@ -286,6 +375,9 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
         note: _noteController.text,
         initialPaymentUsdCents: initialPayment,
         paymentMethod: _paymentMethod,
+        discountType: discount.type,
+        discountValue: discount.value,
+        deductsInventory: _deductInventory,
       );
       await catalog.load();
       if (!mounted) return;
@@ -309,6 +401,9 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
     final clients = context.watch<ClientsController>();
     final rate = settings.rate;
     final activeClients = clients.activeClients;
+    final subtotalUsdCents = _subtotalUsdCents;
+    final discount = _calculateDiscount();
+    final discountCents = discount.hasError ? 0 : discount.cents;
     final totalUsdCents = _totalUsdCents;
     final initialUsdCents = _initialPaymentUsdCents;
     final balanceUsdCents = _balanceUsdCents;
@@ -484,6 +579,7 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
                             _CartItemTile(
                               line: _items[index],
                               rate: rate,
+                              enforceStock: _deductInventory,
                               onIncrement: _saving
                                   ? null
                                   : () => _increment(_items[index]),
@@ -533,6 +629,66 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
                                 ),
                               ),
                             ],
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        Container(
+                          decoration: BoxDecoration(
+                            color: _deductInventory
+                                ? const Color(0xFFF4F7F7)
+                                : const Color(0xFFFFF7EA),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: _deductInventory
+                                  ? AppColors.border
+                                  : const Color(0xFFF6DDB7),
+                            ),
+                          ),
+                          child: SwitchListTile(
+                            value: _deductInventory,
+                            onChanged: _saving
+                                ? null
+                                : (value) => setState(() {
+                                    _deductInventory = value;
+                                    _formError = null;
+                                  }),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                            ),
+                            dense: true,
+                            secondary: Icon(
+                              _deductInventory
+                                  ? Icons.inventory_2_outlined
+                                  : Icons.history_rounded,
+                              size: 20,
+                              color: _deductInventory
+                                  ? AppColors.brand
+                                  : const Color(0xFF9A5400),
+                            ),
+                            title: const Text(
+                              'Descontar inventario',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            subtitle: Text(
+                              _deductInventory
+                                  ? 'La venta rebaja el stock de los productos.'
+                                  : 'Venta histórica: no rebaja stock ni valida existencias.',
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                          ),
+                        ),
+                        if (!_deductInventory) ...[
+                          const SizedBox(height: 8),
+                          const _InfoBox(
+                            icon: Icons.history_rounded,
+                            color: Color(0xFF7A4300),
+                            background: Color(0xFFFFF7EA),
+                            border: Color(0xFFF6DDB7),
+                            text:
+                                'Modo venta histórica activo: el inventario no cambiará al registrar esta venta.',
                           ),
                         ],
                       ],
@@ -636,6 +792,115 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
                                 setState(() => _paymentMethod = value),
                           ),
                         ],
+                        const SizedBox(height: 14),
+                        const Divider(height: 1),
+                        const SizedBox(height: 14),
+                        const Row(
+                          children: [
+                            Icon(
+                              Icons.local_offer_outlined,
+                              size: 18,
+                              color: AppColors.brand,
+                            ),
+                            SizedBox(width: 8),
+                            Text(
+                              'Descuento',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            ChoiceChip(
+                              label: const Text('Sin descuento'),
+                              selected: _discountType == null,
+                              onSelected: _saving
+                                  ? null
+                                  : (selected) {
+                                      if (selected) {
+                                        _onDiscountTypeChanged(null);
+                                      }
+                                    },
+                            ),
+                            ChoiceChip(
+                              label: const Text('Porcentaje (%)'),
+                              selected:
+                                  _discountType == DiscountTypes.porcentaje,
+                              onSelected: _saving
+                                  ? null
+                                  : (selected) {
+                                      if (selected) {
+                                        _onDiscountTypeChanged(
+                                          DiscountTypes.porcentaje,
+                                        );
+                                      }
+                                    },
+                            ),
+                            ChoiceChip(
+                              label: const Text('Monto (USD)'),
+                              selected: _discountType == DiscountTypes.monto,
+                              onSelected: _saving
+                                  ? null
+                                  : (selected) {
+                                      if (selected) {
+                                        _onDiscountTypeChanged(
+                                          DiscountTypes.monto,
+                                        );
+                                      }
+                                    },
+                            ),
+                          ],
+                        ),
+                        if (_discountType != null) ...[
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _discountController,
+                            enabled: !_saving,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            inputFormatters: [
+                              FilteringTextInputFormatter.allow(
+                                RegExp(r'[0-9.,]'),
+                              ),
+                            ],
+                            onChanged: (_) => setState(() => _formError = null),
+                            decoration: InputDecoration(
+                              labelText:
+                                  _discountType == DiscountTypes.porcentaje
+                                  ? 'Descuento (%)'
+                                  : 'Descuento (USD)',
+                              prefixIcon: Icon(
+                                _discountType == DiscountTypes.porcentaje
+                                    ? Icons.percent_rounded
+                                    : Icons.attach_money_rounded,
+                              ),
+                              prefixText: _discountType == DiscountTypes.monto
+                                  ? '\$ '
+                                  : null,
+                              suffixText:
+                                  _discountType == DiscountTypes.porcentaje
+                                  ? '%'
+                                  : null,
+                              helperText: discount.empty
+                                  ? 'Ingresa el valor o elige Sin descuento.'
+                                  : discount.hasError
+                                  ? null
+                                  : discountCents > 0
+                                  ? 'Descuento aplicado: -${Money.usd(discountCents)}'
+                                  : 'Subtotal actual: ${Money.usd(subtotalUsdCents)}',
+                              errorText: discount.empty ? null : discount.error,
+                              helperMaxLines: 2,
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: _noteController,
@@ -659,6 +924,8 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
               ),
             ),
             _CheckoutBar(
+              subtotalUsdCents: subtotalUsdCents,
+              discountUsdCents: discountCents,
               totalUsdCents: totalUsdCents,
               balanceUsdCents: balanceUsdCents,
               rate: rate,
@@ -907,6 +1174,7 @@ class _CartItemTile extends StatelessWidget {
   const _CartItemTile({
     required this.line,
     required this.rate,
+    required this.enforceStock,
     required this.onIncrement,
     required this.onDecrement,
     required this.onRemove,
@@ -914,6 +1182,7 @@ class _CartItemTile extends StatelessWidget {
 
   final _CartLine line;
   final double rate;
+  final bool enforceStock;
   final VoidCallback? onIncrement;
   final VoidCallback? onDecrement;
   final VoidCallback? onRemove;
@@ -922,7 +1191,7 @@ class _CartItemTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final product = line.product;
-    final atMax = line.quantity >= product.stock;
+    final atMax = enforceStock && line.quantity >= product.stock;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
@@ -1161,6 +1430,8 @@ class _ErrorBox extends StatelessWidget {
 
 class _CheckoutBar extends StatelessWidget {
   const _CheckoutBar({
+    required this.subtotalUsdCents,
+    required this.discountUsdCents,
     required this.totalUsdCents,
     required this.balanceUsdCents,
     required this.rate,
@@ -1169,6 +1440,8 @@ class _CheckoutBar extends StatelessWidget {
     required this.onSave,
   });
 
+  final int subtotalUsdCents;
+  final int discountUsdCents;
   final int totalUsdCents;
   final int balanceUsdCents;
   final double rate;
@@ -1215,6 +1488,17 @@ class _CheckoutBar extends StatelessWidget {
                             color: scheme.onSurfaceVariant,
                           ),
                         ),
+                        if (discountUsdCents > 0)
+                          Text(
+                            'Subtotal ${Money.usd(subtotalUsdCents)} · Desc. -${Money.usd(discountUsdCents)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF166534),
+                            ),
+                          ),
                         const SizedBox(height: 1),
                         Text(
                           Money.usd(totalUsdCents),

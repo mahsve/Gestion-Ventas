@@ -39,7 +39,9 @@ class SaleTile extends StatelessWidget {
     final title = showClient
         ? (sale.clientName ?? 'Consumidor final')
         : 'Venta #${sale.id}';
-    final typeLabel = labelFor(paymentTypeLabels, sale.paymentType);
+    final typeLabel =
+        '${labelFor(paymentTypeLabels, sale.paymentType)}'
+        '${sale.deductsInventory ? '' : ' · Histórica'}';
 
     final primaryCents = sale.isPending
         ? sale.balanceUsdCents

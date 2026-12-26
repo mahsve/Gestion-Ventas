@@ -7,6 +7,7 @@ import '../../data/models.dart';
 import '../../state/clients_controller.dart';
 import '../../state/sales_controller.dart';
 import '../../state/settings_controller.dart';
+import '../catalog_share/catalog_share_screen.dart';
 import '../reminders/reminder_sheet.dart';
 import '../sales/payment_dialog.dart';
 import '../sales/sale_detail_screen.dart';
@@ -96,6 +97,15 @@ class _ClientDetailScreenState extends State<ClientDetailScreen> {
       appBar: AppBar(
         title: const Text('Ficha del cliente'),
         actions: [
+          IconButton(
+            tooltip: 'Enviar catálogo por WhatsApp',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => CatalogShareScreen(preselectedClient: client),
+              ),
+            ),
+            icon: const Icon(Icons.share_outlined),
+          ),
           IconButton(
             tooltip: 'Editar cliente',
             onPressed: () => _editClient(client),

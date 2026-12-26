@@ -11,7 +11,7 @@ class AppDatabase {
   final Database db;
 
   static const String fileName = 'inventario.db';
-  static const int schemaVersion = 2;
+  static const int schemaVersion = 3;
 
   static Future<AppDatabase> open({
     DatabaseFactory? factory,
@@ -47,6 +47,27 @@ class AppDatabase {
         'CREATE UNIQUE INDEX idx_products_barcode '
         'ON products (barcode) WHERE barcode IS NOT NULL',
       );
+      await batch.commit(noResult: true);
+    }
+
+    if (oldVersion < 3) {
+      final batch = db.batch();
+      batch.execute(
+        'ALTER TABLE sales ADD COLUMN subtotal_usd_cents '
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      batch.execute(
+        'ALTER TABLE sales ADD COLUMN discount_usd_cents '
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      batch.execute('ALTER TABLE sales ADD COLUMN discount_type TEXT');
+      batch.execute('ALTER TABLE sales ADD COLUMN discount_value REAL');
+      batch.execute(
+        'ALTER TABLE sales ADD COLUMN deducts_inventory '
+        'INTEGER NOT NULL DEFAULT 1',
+      );
+      // Las ventas anteriores no tenían descuento: subtotal = total.
+      batch.execute('UPDATE sales SET subtotal_usd_cents = total_usd_cents');
       await batch.commit(noResult: true);
     }
   }
@@ -112,6 +133,11 @@ class AppDatabase {
         client_id INTEGER,
         payment_type TEXT NOT NULL CHECK (payment_type IN ('contado', 'credito')),
         exchange_rate REAL NOT NULL CHECK (exchange_rate > 0),
+        subtotal_usd_cents INTEGER NOT NULL CHECK (subtotal_usd_cents >= 0),
+        discount_usd_cents INTEGER NOT NULL DEFAULT 0 CHECK (discount_usd_cents >= 0),
+        discount_type TEXT CHECK (discount_type IS NULL OR discount_type IN ('porcentaje', 'monto')),
+        discount_value REAL,
+        deducts_inventory INTEGER NOT NULL DEFAULT 1 CHECK (deducts_inventory IN (0, 1)),
         total_usd_cents INTEGER NOT NULL CHECK (total_usd_cents > 0),
         total_ves_cents INTEGER NOT NULL CHECK (total_ves_cents >= 0),
         note TEXT,

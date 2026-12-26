@@ -417,9 +417,9 @@ class SettingsScreen extends StatelessWidget {
                   icon: Icons.info_outline_rounded,
                   color: Color(0xFF5B6768),
                   background: Color(0xFFE8EDED),
-                  title: 'Inventario App · Versión 1.1.0',
+                  title: 'Inventario App · Versión 1.2.0',
                   description:
-                      'Inventario, catálogo con fotos y códigos de barras, clientes, ventas a crédito, cuentas por cobrar, recordatorios por WhatsApp y respaldo en Google Drive.',
+                      'Inventario, catálogo con fotos y códigos de barras, clientes, ventas con descuentos o históricas, cuentas por cobrar, catálogo y recordatorios por WhatsApp, y respaldo en Google Drive.',
                 ),
               ],
             ),

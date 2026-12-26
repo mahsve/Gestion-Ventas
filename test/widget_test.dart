@@ -273,4 +273,247 @@ void main() {
     expect(find.text(r'$ 5,00'), findsOneWidget);
     expect(find.text(r'$ 15,00'), findsOneWidget);
   });
+
+  testWidgets('aplica un descuento porcentual y lo refleja en el detalle', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    await catalog.createProduct(
+      Product(
+        name: 'Harina 1 kg',
+        priceUsdCents: 1000,
+        stock: 5,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await clients.createClient(
+      Client(name: 'Ana Pérez', createdAt: now, updatedAt: now),
+    );
+
+    await pumpApp(tester);
+    await tapNav(tester, Icons.receipt_long_outlined);
+    await tester.tap(find.text('Registrar primera venta'));
+    await settle(tester);
+
+    await tester.tap(find.byType(DropdownButtonFormField<int>).first);
+    await settle(tester);
+    await tester.tap(find.text('Ana Pérez').last);
+    await settle(tester);
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Agregar'));
+    await settle(tester);
+    await tester.tap(find.text('Harina 1 kg'));
+    await settle(tester);
+
+    final discountChip = find.widgetWithText(ChoiceChip, 'Porcentaje (%)');
+    await tester.scrollUntilVisible(
+      discountChip,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await settle(tester);
+    await tester.tap(discountChip);
+    await settle(tester);
+
+    final discountField = fieldWithLabel('Descuento (%)');
+    await tester.ensureVisible(discountField);
+    await settle(tester);
+    await tester.enterText(discountField, '10');
+    await settle(tester);
+
+    expect(find.textContaining(r'Descuento aplicado: -$ 1,00'), findsOneWidget);
+    expect(find.text(r'$ 9,00'), findsWidgets);
+
+    await tester.tap(
+      find.widgetWithText(FilledButton, 'Registrar venta a crédito'),
+    );
+    await settle(tester);
+
+    expect(sales.sales, hasLength(1));
+    final sale = sales.sales.single;
+    expect(sale.subtotalUsdCents, 1000);
+    expect(sale.discountUsdCents, 100);
+    expect(sale.discountType, DiscountTypes.porcentaje);
+    expect(sale.discountValue, 10);
+    expect(sale.totalUsdCents, 900);
+    expect(sale.balanceUsdCents, 900);
+    expect(catalog.products.single.stock, 4);
+    expect(find.text('Pendiente'), findsOneWidget);
+    expect(find.text(r'$ 9,00'), findsOneWidget);
+
+    await tester.tap(find.text('Ana Pérez'));
+    await settle(tester);
+    expect(find.text('Descuento (10 %)'), findsOneWidget);
+    expect(find.text(r'- $ 1,00'), findsOneWidget);
+    expect(find.text('Subtotal'), findsOneWidget);
+    expect(find.text(r'$ 10,00'), findsWidgets);
+  });
+
+  testWidgets('registra una venta histórica sin rebajar inventario', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    await catalog.createProduct(
+      Product(
+        name: 'Harina 1 kg',
+        priceUsdCents: 1000,
+        stock: 1,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await clients.createClient(
+      Client(name: 'Ana Pérez', createdAt: now, updatedAt: now),
+    );
+
+    await pumpApp(tester);
+    await tapNav(tester, Icons.receipt_long_outlined);
+    await tester.tap(find.text('Registrar primera venta'));
+    await settle(tester);
+
+    await tester.tap(find.byType(DropdownButtonFormField<int>).first);
+    await settle(tester);
+    await tester.tap(find.text('Ana Pérez').last);
+    await settle(tester);
+
+    final toggle = find.text('Descontar inventario');
+    await tester.scrollUntilVisible(
+      toggle,
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await settle(tester);
+    await tester.tap(toggle);
+    await settle(tester);
+    expect(find.textContaining('Modo venta histórica activo'), findsOneWidget);
+
+    final addButton = find.widgetWithText(OutlinedButton, 'Agregar');
+    await tester.scrollUntilVisible(
+      addButton,
+      -220,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await settle(tester);
+    await tester.tap(addButton);
+    await settle(tester);
+    await tester.tap(find.text('Harina 1 kg'));
+    await settle(tester);
+
+    // Con stock 1, el modo histórico permite aumentar a 3 unidades.
+    final plusButton = find.byTooltip('Agregar una unidad');
+    await tester.ensureVisible(plusButton);
+    await settle(tester);
+    await tester.tap(plusButton);
+    await settle(tester);
+    await tester.ensureVisible(plusButton);
+    await settle(tester);
+    await tester.tap(plusButton);
+    await settle(tester);
+    expect(find.text('3'), findsOneWidget);
+
+    await tester.tap(
+      find.widgetWithText(FilledButton, 'Registrar venta a crédito'),
+    );
+    await settle(tester);
+
+    expect(sales.sales, hasLength(1));
+    final sale = sales.sales.single;
+    expect(sale.totalUsdCents, 3000);
+    expect(sale.deductsInventory, isFalse);
+    expect(catalog.products.single.stock, 1);
+    final movements = await catalog.getMovements(catalog.products.single.id!);
+    expect(movements, hasLength(1));
+    expect(movements.single.type, StockMovementTypes.inicial);
+    expect(find.textContaining('Histórica'), findsOneWidget);
+
+    await tester.tap(find.text('Ana Pérez'));
+    await settle(tester);
+    expect(
+      find.text('Venta histórica · sin descontar inventario'),
+      findsOneWidget,
+    );
+    expect(find.text('3 × \$ 10,00'), findsOneWidget);
+    expect(find.text(r'$ 30,00'), findsWidgets);
+  });
+
+  testWidgets('comparte catálogo: selecciona productos o envía el completo', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    await catalog.createProduct(
+      Product(
+        name: 'Harina 1 kg',
+        category: 'Alimentos',
+        priceUsdCents: 1000,
+        stock: 5,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await catalog.createProduct(
+      Product(
+        name: 'Jabón',
+        priceUsdCents: 550,
+        stock: 3,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await clients.createClient(
+      Client(
+        name: 'Ana Pérez',
+        phone: '04141234567',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+
+    await pumpApp(tester);
+    await tapNav(tester, Icons.inventory_2_outlined);
+    await tester.tap(find.byTooltip('Compartir catálogo por WhatsApp'));
+    await settle(tester);
+
+    expect(find.text('Compartir catálogo'), findsOneWidget);
+    expect(find.text('Enviar catálogo completo (2)'), findsOneWidget);
+    expect(find.text('Enviar seleccionados (0)'), findsOneWidget);
+    expect(find.text('0 seleccionados'), findsOneWidget);
+
+    final emptySelectionButton = tester.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, 'Enviar seleccionados (0)'),
+    );
+    expect(emptySelectionButton.onPressed, isNull);
+
+    await tester.tap(find.text('Harina 1 kg'));
+    await settle(tester);
+    expect(find.text('Enviar seleccionados (1)'), findsOneWidget);
+    expect(find.text('1 seleccionados'), findsOneWidget);
+
+    await tester.tap(find.text('Seleccionar todos'));
+    await settle(tester);
+    expect(find.text('2 seleccionados'), findsOneWidget);
+    expect(find.text('Quitar selección'), findsOneWidget);
+
+    await tester.tap(find.text('Quitar selección'));
+    await settle(tester);
+    expect(find.text('0 seleccionados'), findsOneWidget);
+
+    await tester.tap(find.text('Seleccionar todos'));
+    await settle(tester);
+    expect(find.text('2 seleccionados'), findsOneWidget);
+    final fullSelectionButton = tester.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, 'Enviar seleccionados (2)'),
+    );
+    expect(fullSelectionButton.onPressed, isNotNull);
+
+    await tester.tap(
+      find.widgetWithText(FilledButton, 'Enviar catálogo completo (2)'),
+    );
+    await settle(tester);
+
+    expect(find.text('¿A quién enviar el catálogo?'), findsOneWidget);
+    expect(find.text('Elegir contacto en WhatsApp'), findsOneWidget);
+    expect(find.text('Ana Pérez'), findsOneWidget);
+    expect(find.text('04141234567'), findsOneWidget);
+  });
 }

@@ -1,14 +1,21 @@
 # Inventario App
 
-Aplicación móvil personal hecha en **Flutter** para llevar el control de un negocio pequeño: inventario, catálogo de productos con fotos y códigos de barras, clientes, ventas (a crédito por defecto o de contado), pagos, deudas, recordatorios por WhatsApp y respaldo en Google Drive. La tasa del dólar se sincroniza con el **Banco Central de Venezuela (BCV)** y los montos se manejan en **USD** con su equivalente en **bolívares (Bs)**.
+Aplicación móvil personal hecha en **Flutter** para llevar el control de un negocio pequeño: inventario, catálogo de productos con fotos y códigos de barras, clientes, ventas (a crédito por defecto o de contado, con descuentos o históricas), pagos, deudas, catálogo y recordatorios por WhatsApp y respaldo en Google Drive. La tasa del dólar se sincroniza con el **Banco Central de Venezuela (BCV)** y los montos se manejan en **USD** con su equivalente en **bolívares (Bs)**.
 
-Versión actual: **1.1.0+2**.
+Versión actual: **1.2.0+3**.
 
 <p align="center">
   <img src="docs/screenshots/01-inicio.png" width="250" alt="Inicio" />
-  <img src="docs/screenshots/02-nueva-venta.png" width="250" alt="Nueva venta" />
-  <img src="docs/screenshots/13-recordatorio-whatsapp.png" width="250" alt="Recordatorio por WhatsApp" />
+  <img src="docs/screenshots/19-venta-descuento.png" width="250" alt="Venta con descuento" />
+  <img src="docs/screenshots/17-compartir-catalogo.png" width="250" alt="Compartir catálogo" />
 </p>
+
+## Novedades de la versión 1.2.0
+
+- **Descuentos en ventas:** por porcentaje o por monto fijo en USD, aplicados al subtotal. El total final, el equivalente en Bs, el abono inicial, los pagos y las deudas se calculan sobre el total con descuento; el detalle de venta muestra subtotal, descuento y total.
+- **Ventas históricas sin descontar inventario:** interruptor **Descontar inventario** en Nueva venta (activo por defecto). Al desactivarlo se pueden registrar ventas antiguas aunque no haya stock, no se rebaja inventario ni se crean movimientos, y al anularse tampoco se devuelve stock.
+- **Compartir catálogo por WhatsApp:** desde el icono de compartir en Catálogo se pueden seleccionar productos o enviar el catálogo completo; se elige un contacto dentro de WhatsApp o un cliente con teléfono. El mensaje incluye precio en USD, Bs y tasa del día. Desde la ficha de un cliente se envía directamente a su número.
+- **Base de datos v3:** migración automática desde versiones anteriores conservando productos, ventas y movimientos.
 
 ## Novedades de la versión 1.1.0
 
@@ -22,9 +29,9 @@ Versión actual: **1.1.0+2**.
 ## Qué incluye
 
 - **Inicio:** saldo total por cobrar en USD y Bs, ventas del día, productos con stock bajo, tasa BCV vigente, accesos rápidos y últimas ventas.
-- **Catálogo e inventario:** productos con foto, nombre, categoría, SKU, código de barras, descripción, precio, costo, stock actual y mínimo; búsqueda por nombre/categoría/SKU/código de barras, filtro por categoría, stock inicial, entradas/salidas, historial de movimientos y activación/desactivación.
-- **Clientes:** registro, edición, búsqueda, ficha con saldo pendiente, cuentas pendientes, historial de ventas y envío de recordatorio.
-- **Ventas:** **crédito por defecto**, opción de contado, abono inicial opcional, búsqueda o escaneo de productos, descuento automático de stock y anulación con devolución de inventario.
+- **Catálogo e inventario:** productos con foto, nombre, categoría, SKU, código de barras, descripción, precio, costo, stock actual y mínimo; búsqueda por nombre/categoría/SKU/código de barras, filtro por categoría, stock inicial, entradas/salidas, historial de movimientos, activación/desactivación y **compartir por WhatsApp** (selección o catálogo completo).
+- **Clientes:** registro, edición, búsqueda, ficha con saldo pendiente, cuentas pendientes, historial de ventas, envío de recordatorio y envío del catálogo por WhatsApp.
+- **Ventas:** **crédito por defecto**, opción de contado, abono inicial opcional, búsqueda o escaneo de productos, **descuentos por porcentaje o monto fijo**, **modo venta histórica sin descontar inventario**, descuento automático de stock y anulación con devolución de inventario cuando corresponde.
 - **Pagos y deudas:** abonos parciales o pago total, métodos de pago, progreso pagado/saldo, prevención de sobrepagos y pantalla de cuentas por cobrar.
 - **Monedas:** USD como moneda principal; Bs como secundaria. Cada venta y cada pago guardan su propia tasa y monto en bolívares.
 - **Tasa BCV:** lectura de `div#dolar` en `www.bcv.org.ve`, sincronización automática al abrir si falta o tiene más de 6 horas, actualización manual y tasa manual de respaldo.
@@ -58,6 +65,63 @@ Código: `lib/data/product_image_service.dart`, `lib/ui/widgets/product_image.da
 - El lector usa `mobile_scanner` (ML Kit en Android) con vista de cámara, marco de enfoque, linterna cuando está disponible y manejo de permiso denegado.
 
 > En el emulador se verificó que la pantalla del escáner abre, muestra la cámara y cierra correctamente; la lectura de un código físico impreso debe probarse en un dispositivo real porque la cámara virtual del emulador no tiene códigos reales. La búsqueda por código y el alta/venta están cubiertas por pruebas unitarias y de widget.
+
+## Descuentos en ventas
+
+- En **Nueva venta → Forma de pago → Descuento** se elige:
+  - **Sin descuento** (por defecto);
+  - **Porcentaje (%)**: mayor a 0 y menor a 100;
+  - **Monto (USD)**: mayor a 0 y menor al subtotal.
+- El descuento se aplica al **subtotal de la venta** y se redondea a centavos. El total final debe ser mayor a cero.
+- El equivalente en Bs, el abono inicial, el pago de contado y los saldos se calculan sobre el **total con descuento**. El abono inicial se valida contra ese total final.
+- La barra inferior muestra subtotal, descuento y total; el detalle de la venta muestra **Subtotal**, **Descuento (porcentaje o monto)** y **TOTAL DE LA VENTA**.
+- En la base se guardan `subtotal_usd_cents`, `discount_usd_cents`, `discount_type` (`porcentaje`/`monto`) y `discount_value`. Las ventas nuevas sin descuento guardan `discount_type` y `discount_value` como `NULL`.
+- Los descuentos son a nivel de venta (no por producto) y no se pueden editar después: una venta se anula y se registra de nuevo.
+
+## Ventas históricas sin descontar inventario
+
+- En **Nueva venta → Productos** está el interruptor **Descontar inventario**, activo por defecto.
+- Al desactivarlo se activa el **modo venta histórica**:
+  - se pueden agregar productos activos aunque tengan stock 0 y aumentar cantidades por encima del stock;
+  - no se valida ni se rebaja el stock;
+  - no se crean movimientos de salida de inventario;
+  - la venta se marca como **Histórica** en el listado y en el detalle (“Venta histórica · sin descontar inventario”);
+  - al anularse no devuelve stock (porque nunca lo descontó), pero sí deja de contar en ingresos y deudas.
+- Los pagos, abonos, cuentas por cobrar y el resto del flujo funcionan igual que en una venta normal (incluidos descuentos).
+- El precio unitario se toma del precio actual del catálogo; para ventas históricas con otro precio habría que ajustar el catálogo o esperar una futura edición de precio histórico.
+- La columna `deducts_inventory` de `sales` guarda `0` para ventas históricas y `1` para las normales.
+
+## Compartir catálogo por WhatsApp
+
+- **Desde Catálogo:** icono de compartir en la barra superior → pantalla **Compartir catálogo**.
+  - búsqueda de productos;
+  - selección individual con casillas;
+  - **Seleccionar todos / Quitar selección**;
+  - botón **Enviar catálogo completo (N)** (todos los productos activos);
+  - botón **Enviar seleccionados (N)** (habilitado al elegir al menos uno).
+- **Desde la ficha de un cliente:** icono de compartir en la barra superior; el catálogo se envía directamente al teléfono de ese cliente.
+- Al enviar sin cliente preseleccionado se abre una hoja para elegir destinatario:
+  - **Elegir contacto en WhatsApp:** abre WhatsApp con el mensaje listo para escoger el chat (con fallback a `wa.me`);
+  - **Clientes con teléfono:** lista de clientes activos con número válido; al tocar uno se abre su chat con el texto precargado.
+- El mensaje incluye el nombre del negocio, cada producto (nombre, categoría y precio en USD + Bs), y al final la tasa BCV (o tasa aplicada) con su fecha valor. Si no hay tasa, envía solo precios en USD y lo indica.
+- Solo se comparten productos **activos** y el mensaje es texto (no incluye fotos ni stock).
+
+Ejemplo de mensaje generado:
+
+```text
+*Bodega Ana*
+_Catálogo de productos_
+
+*Harina PAN 1 kg*
+_Alimentos_
+$ 10,00 · Bs 9.492,23
+
+*Jabón*
+$ 5,50 · Bs 5.220,72
+
+*Tasa BCV:* Bs 949,2226 por USD (valor 28/12/2026)
+Precios en Bs referenciales según la tasa del día.
+```
 
 ## Recordatorios por WhatsApp
 
@@ -179,6 +243,10 @@ dart run tool/check_bcv.dart
 | Ficha con recordatorio y cuentas pendientes | Negocio, tasa BCV y recordatorios |
 | ![Detalle de venta](docs/screenshots/03-detalle-venta.png) | ![Venta pagada](docs/screenshots/05-venta-pagada.png) |
 | Detalle de venta a crédito | Venta pagada con historial de pagos |
+| ![Descuento en venta](docs/screenshots/19-venta-descuento.png) | ![Venta histórica](docs/screenshots/20-venta-historica.png) |
+| Descuento por porcentaje o monto | Modo venta histórica sin rebajar stock |
+| ![Compartir catálogo](docs/screenshots/17-compartir-catalogo.png) | ![Destinatario del catálogo](docs/screenshots/18-destinatario-catalogo.png) |
+| Selección de productos para compartir | Elegir contacto o cliente con teléfono |
 
 > Capturas tomadas en emuladores Android con datos de ejemplo. En `docs/screenshots/` hay más (pago, ayuda de Google Drive, etc.).
 
@@ -197,11 +265,13 @@ lib/
 │   ├── app_theme.dart
 │   ├── formatters.dart           # Formatos USD/Bs y fechas
 │   ├── money.dart                # Aritmética en centavos
+│   ├── catalog_message.dart      # Texto del catálogo para WhatsApp
 │   ├── reminder_message.dart     # Texto del recordatorio
-│   └── whatsapp_links.dart       # Normalización de teléfono y enlaces wa.me
+│   ├── whatsapp_links.dart       # Normalización de teléfono y enlaces wa.me
+│   └── whatsapp_launcher.dart    # Abre la app de WhatsApp o wa.me
 ├── data/
-│   ├── app_database.dart         # Esquema v2 y migración v1→v2
-│   ├── models.dart
+│   ├── app_database.dart         # Esquema v3 y migraciones v1/v2→v3
+│   ├── models.dart               # Product, Sale (descuento/histórica), etc.
 │   ├── inventory_repository.dart # Consultas, transacciones y snapshot de respaldo
 │   ├── bcv_rate_service.dart     # Tasa BCV + cliente TLS con intermedio
 │   ├── bcv_certificates.dart
@@ -217,16 +287,19 @@ lib/
 │   └── backup_controller.dart    # Conexión, respaldo manual/automático
 └── ui/
     ├── shell.dart
-    ├── home/ products/ clients/ sales/ settings/ reminders/ scanner/
+    ├── home/ products/ clients/ sales/ settings/ reminders/ scanner/ catalog_share/
     └── widgets/                  # AppCard, SaleTile, ProductImage, etc.
 ```
 
-### Base de datos (esquema v2)
+### Base de datos (esquema v3)
 
 - `products`: incluye `barcode` (con índice único parcial) e `image_path` (ruta relativa de la foto).
-- `stock_movements`, `clients`, `sales`, `sale_items`, `payments`, `settings` como en la v1.
-- La migración v1→v2 agrega `barcode`, `image_path` y el índice único sin perder datos existentes.
-- La creación de venta, descuento de stock, pago inicial y movimientos ocurre en una sola transacción; se validan stock, sobrepagos, códigos duplicados y ventas anuladas.
+- `sales`: incluye `subtotal_usd_cents`, `discount_usd_cents`, `discount_type`, `discount_value` y `deducts_inventory` (1 normal, 0 venta histórica). `total_usd_cents` sigue siendo el total final pagado.
+- `stock_movements`, `clients`, `sale_items`, `payments`, `settings` como en versiones anteriores.
+- Migraciones:
+  - v1→v2: agrega `barcode`, `image_path` y el índice único de productos.
+  - v2→v3 (o v1→v3): agrega las columnas de descuento e inventario histórico en `sales`; las ventas existentes quedan con `subtotal = total`, descuento 0 y `deducts_inventory = 1`.
+- La creación de venta, descuento de stock (solo si `deducts_inventory = 1`), pago inicial y movimientos ocurre en una sola transacción; se validan stock, sobrepagos, descuentos, códigos duplicados y ventas anuladas. Anular una venta histórica no devuelve stock.
 
 ## Puesta en marcha
 
@@ -245,7 +318,7 @@ flutter config --jdk-dir=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Conten
 Comandos:
 
 ```bash
-cd /Users/miguelherrera/Documents/inventario_app
+cd /Users/miguelherrera/Downloads/inventario_app
 
 flutter pub get
 flutter run                 # elige emulador o dispositivo
@@ -276,27 +349,33 @@ iOS:
 4. En **Inicio → Vender**:
    - selecciona el cliente (obligatorio para crédito);
    - agrega productos con **Escanear** o **Agregar**;
+   - deja **Descontar inventario** activo para una venta normal, o desactívalo para una **venta histórica**;
+   - aplica un **descuento** por porcentaje o monto si corresponde;
    - deja **Crédito** (por defecto) o cambia a **Contado**;
    - si es a crédito, registra un abono inicial si lo hay;
    - pulsa **Registrar venta a crédito** o **Registrar venta de contado**.
-5. Para cobrar: abre la venta desde **Inicio → Por cobrar**, **Ventas → Cuentas por cobrar** o la ficha del cliente; registra abonos parciales o **Pagar todo**.
-6. Para recordar: entra a **Clientes → campanita**, **Cuentas por cobrar → campanita** o la ficha del cliente; revisa/edita el mensaje y pulsa **Abrir WhatsApp y enviar** (o el envío automático si Green API está configurado).
-7. En **Ajustes → Respaldo en Google Drive**, conecta tu cuenta y usa **Respaldar ahora** o activa el respaldo automático.
-8. Desde el menú de cada producto puedes ajustar stock, ver movimientos, editarlo, desactivarlo o reactivarlo; desde el detalle de una venta puedes anularla.
+5. Para compartir el catálogo: en **Catálogo** pulsa el icono de compartir, selecciona productos (o envía el catálogo completo) y elige un contacto de WhatsApp o un cliente. También puedes hacerlo desde la ficha de un cliente.
+6. Para cobrar: abre la venta desde **Inicio → Por cobrar**, **Ventas → Cuentas por cobrar** o la ficha del cliente; registra abonos parciales o **Pagar todo**.
+7. Para recordar: entra a **Clientes → campanita**, **Cuentas por cobrar → campanita** o la ficha del cliente; revisa/edita el mensaje y pulsa **Abrir WhatsApp y enviar** (o el envío automático si Green API está configurado).
+8. En **Ajustes → Respaldo en Google Drive**, conecta tu cuenta y usa **Respaldar ahora** o activa el respaldo automático.
+9. Desde el menú de cada producto puedes ajustar stock, ver movimientos, editarlo, desactivarlo o reactivarlo; desde el detalle de una venta puedes anularla.
 
 ## Pruebas
 
 ```bash
 flutter analyze   # sin observaciones
-flutter test      # 70 pruebas
+flutter test      # 87 pruebas
 ```
 
 Cubren:
 
 - Montos en centavos, formatos USD/Bs y separadores venezolanos.
 - Lectura del HTML del BCV, fecha valor, errores de red y validez del certificado intermedio.
-- Inventario, stock, movimientos, códigos de barras únicos, migración v1→v2 y snapshot de respaldo.
+- Inventario, stock, movimientos, códigos de barras únicos, migraciones v1/v2→v3 y snapshot de respaldo.
 - Ventas a crédito/contado, abono inicial, pagos, sobrepagos, anulación y devolución de stock.
+- Descuentos por porcentaje y monto fijo: redondeo, totales en USD/Bs, pagos sobre el total con descuento, validaciones y rechazo de descuentos inválidos.
+- Ventas históricas: stock 0 o insuficiente permitido, productos inactivos, sin movimientos de salida, stock intacto al vender y al anular.
+- Mensaje de catálogo para WhatsApp, enlaces para elegir contacto y flujo de widget para seleccionar productos, enviar catálogo completo y elegir destinatario.
 - Compresión de imágenes ruidosas/PNG con transparencia, límite de tamaño, guardado, lectura y borrado.
 - Recordatorios: normalización de teléfonos, enlaces `wa.me`/`whatsapp://`, mensaje con USD/Bs/tasa/detalle.
 - Green API con cliente HTTP simulado (éxito, 403, errores y respuesta sin `idMessage`).
@@ -312,7 +391,9 @@ Cubren:
 - **Escáner:** la pantalla y la cámara funcionan en el emulador; la lectura de un código físico impreso y el permiso en iOS deben probarse en dispositivo real. En un emulador muy lento con cámara virtual se observó lentitud/ANR al cerrar la cámara; en hardware real el análisis corre en ML Kit.
 - **WhatsApp directo:** requiere WhatsApp instalado para abrir la app; si no, se abre `wa.me` en el navegador. No envía nada automáticamente sin pulsar enviar.
 - **Fotos:** el formato HEIC depende de que `image_picker` lo convierta antes de la compresión; si una imagen no se puede decodificar se muestra un error y no se guarda.
-- **Ventas inmutables:** no se editan; se anulan y se vuelven a registrar.
+- **Ventas inmutables:** no se editan; se anulan y se vuelven a registrar. Los descuentos son por venta (no por producto).
+- **Ventas históricas:** usan el precio actual del catálogo (no hay precio histórico manual por línea); no descuentan inventario ni generan movimientos, y al anularse no devuelven stock.
+- **Catálogo compartido:** es un mensaje de texto con productos activos, precios USD/Bs y tasa; no incluye fotos ni stock, y no reemplaza una tienda en línea.
 - **iOS:** no compilado en este equipo (Xcode incompleto); Google Sign-In en iOS requiere además el esquema de URL invertido.
 - **Firma release:** `android/app/build.gradle.kts` usa la firma debug; antes de publicar hay que configurar firma propia y actualizar SHA-1/Client ID.
 

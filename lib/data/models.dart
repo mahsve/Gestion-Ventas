@@ -16,6 +16,14 @@ class SaleStatuses {
   static const String anulada = 'anulada';
 }
 
+/// Tipos de descuento aplicables al subtotal de una venta.
+class DiscountTypes {
+  DiscountTypes._();
+
+  static const String porcentaje = 'porcentaje';
+  static const String monto = 'monto';
+}
+
 /// Tipos de movimiento de inventario.
 class StockMovementTypes {
   StockMovementTypes._();
@@ -30,6 +38,11 @@ class StockMovementTypes {
 const Map<String, String> paymentTypeLabels = {
   PaymentTypes.contado: 'Contado',
   PaymentTypes.credito: 'Crédito',
+};
+
+const Map<String, String> discountTypeLabels = {
+  DiscountTypes.porcentaje: 'Porcentaje',
+  DiscountTypes.monto: 'Monto fijo',
 };
 
 const Map<String, String> paymentMethodLabels = {
@@ -252,6 +265,11 @@ class Sale {
     required this.paymentType,
     required this.exchangeRate,
     required this.totalUsdCents,
+    int? subtotalUsdCents,
+    this.discountUsdCents = 0,
+    this.discountType,
+    this.discountValue,
+    this.deductsInventory = true,
     required this.totalVesCents,
     this.note,
     required this.createdAt,
@@ -260,13 +278,30 @@ class Sale {
     this.voidReason,
     this.paidUsdCents = 0,
     this.paymentsCount = 0,
-  });
+  }) : subtotalUsdCents = subtotalUsdCents ?? totalUsdCents;
 
   final int id;
   final int? clientId;
   final String? clientName;
   final String paymentType;
   final double exchangeRate;
+
+  /// Suma de los productos antes del descuento.
+  final int subtotalUsdCents;
+
+  /// Descuento aplicado en centavos de USD.
+  final int discountUsdCents;
+
+  /// [DiscountTypes.porcentaje], [DiscountTypes.monto] o `null`.
+  final String? discountType;
+
+  /// Porcentaje (0-100) o monto en USD del descuento original.
+  final double? discountValue;
+
+  /// `false` para ventas históricas que no movieron inventario.
+  final bool deductsInventory;
+
+  /// Total final de la venta (subtotal menos descuento).
   final int totalUsdCents;
   final int totalVesCents;
   final String? note;
@@ -284,6 +319,7 @@ class Sale {
   int get balanceUsdCents =>
       isVoided ? 0 : math.max(0, totalUsdCents - paidUsdCents);
   bool get isPending => isActive && balanceUsdCents > 0;
+  bool get hasDiscount => discountUsdCents > 0;
 
   String get statusLabel {
     if (isVoided) return 'Anulada';
@@ -292,13 +328,19 @@ class Sale {
   }
 
   factory Sale.fromMap(Map<String, Object?> map) {
+    final total = map['total_usd_cents'] as int;
     return Sale(
       id: map['id'] as int,
       clientId: map['client_id'] as int?,
       clientName: map['client_name'] as String?,
       paymentType: map['payment_type'] as String,
       exchangeRate: (map['exchange_rate'] as num).toDouble(),
-      totalUsdCents: map['total_usd_cents'] as int,
+      subtotalUsdCents: (map['subtotal_usd_cents'] as int?) ?? total,
+      discountUsdCents: (map['discount_usd_cents'] as int?) ?? 0,
+      discountType: map['discount_type'] as String?,
+      discountValue: (map['discount_value'] as num?)?.toDouble(),
+      deductsInventory: ((map['deducts_inventory'] as int?) ?? 1) == 1,
+      totalUsdCents: total,
       totalVesCents: map['total_ves_cents'] as int,
       note: map['note'] as String?,
       createdAt: _dateFromDb(map['created_at']),

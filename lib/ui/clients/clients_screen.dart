@@ -7,6 +7,7 @@ import '../../data/models.dart';
 import '../../state/clients_controller.dart';
 import '../../state/sales_controller.dart';
 import '../../state/settings_controller.dart';
+import '../reminders/reminders_screen.dart';
 import '../widgets/common.dart';
 import 'client_detail_screen.dart';
 import 'client_form_screen.dart';
@@ -76,7 +77,25 @@ class _ClientsScreenState extends State<ClientsScreen> {
         .length;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Clientes')),
+      appBar: AppBar(
+        title: const Text('Clientes'),
+        actions: [
+          IconButton(
+            tooltip: 'Recordatorios de pago',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const RemindersScreen()),
+            ),
+            icon: Badge.count(
+              count: debtors,
+              isLabelVisible: debtors > 0,
+              backgroundColor: AppColors.amber,
+              textColor: Colors.white,
+              child: const Icon(Icons.notifications_active_outlined),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'clientes-fab',
         onPressed: _openForm,

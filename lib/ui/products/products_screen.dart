@@ -8,6 +8,7 @@ import '../../data/models.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/settings_controller.dart';
 import '../widgets/common.dart';
+import '../widgets/product_image.dart';
 import 'product_form_screen.dart';
 import 'product_movements_sheet.dart';
 import 'stock_adjust_dialog.dart';
@@ -69,6 +70,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
         product.copyWith(active: !product.active, updatedAt: DateTime.now()),
       );
       if (!mounted) return;
+      maybeAutoBackup(context);
       showAppSnack(
         context,
         product.active ? 'Producto desactivado.' : 'Producto reactivado.',
@@ -114,6 +116,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
         product.name,
         product.category ?? '',
         product.sku ?? '',
+        product.barcode ?? '',
         product.description ?? '',
       ].join(' ').toLowerCase();
       return haystack.contains(query);
@@ -305,9 +308,12 @@ class _ProductTile extends StatelessWidget {
         ? AppColors.amber
         : AppColors.success;
 
+    final sku = (product.sku ?? '').trim();
+    final barcode = (product.barcode ?? '').trim();
     final subtitle = [
       if ((product.category ?? '').trim().isNotEmpty) product.category!.trim(),
-      if ((product.sku ?? '').trim().isNotEmpty) 'SKU ${product.sku!.trim()}',
+      if (sku.isNotEmpty) 'SKU $sku',
+      if (sku.isEmpty && barcode.isNotEmpty) 'Cód. $barcode',
     ].join(' · ');
 
     return AppCard(
@@ -316,19 +322,19 @@ class _ProductTile extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: inactive
+          Opacity(
+            opacity: inactive ? 0.55 : 1,
+            child: ProductImage(
+              imagePath: product.imagePath,
+              width: 44,
+              height: 44,
+              borderRadius: BorderRadius.circular(14),
+              icon: Icons.inventory_2_outlined,
+              iconSize: 22,
+              iconColor: inactive ? scheme.outline : AppColors.brand,
+              backgroundColor: inactive
                   ? scheme.surfaceContainerHighest
                   : AppColors.brand.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Icon(
-              Icons.inventory_2_outlined,
-              color: inactive ? scheme.outline : AppColors.brand,
-              size: 22,
             ),
           ),
           const SizedBox(width: 12),

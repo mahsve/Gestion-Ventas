@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/app_theme.dart';
 import '../../data/models.dart';
+import '../../state/backup_controller.dart';
 
 /// Muestra una notificación breve usando el ScaffoldMessenger actual.
 void showAppSnack(
@@ -38,6 +40,14 @@ void showSnackOn(
       ),
     ),
   );
+}
+
+/// Avisa al controlador de respaldo que hubo cambios en los datos.
+///
+/// Solo programa una subida si el respaldo automático está activo y hay una
+/// cuenta de Google conectada; en caso contrario no hace nada.
+void maybeAutoBackup(BuildContext context) {
+  context.read<BackupController>().scheduleAutoBackup();
 }
 
 /// Tarjeta base de la app con borde suave y esquinas redondeadas.

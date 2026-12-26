@@ -84,6 +84,7 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
       await catalog.load();
       await _load();
       if (!mounted) return;
+      maybeAutoBackup(context);
       showSnackOn(messenger, 'Venta anulada y stock devuelto.');
     } catch (error) {
       if (!mounted) return;

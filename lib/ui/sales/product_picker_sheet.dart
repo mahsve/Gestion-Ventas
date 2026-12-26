@@ -4,6 +4,7 @@ import '../../core/app_theme.dart';
 import '../../core/formatters.dart';
 import '../../data/models.dart';
 import '../widgets/common.dart';
+import '../widgets/product_image.dart';
 
 /// Abre una hoja inferior para elegir un producto del catálogo.
 Future<Product?> showProductPickerSheet(
@@ -58,6 +59,7 @@ class _ProductPickerSheetState extends State<_ProductPickerSheet> {
         product.name,
         product.category ?? '',
         product.sku ?? '',
+        product.barcode ?? '',
       ].join(' ').toLowerCase();
       return haystack.contains(query);
     }).toList();
@@ -167,6 +169,7 @@ class _PickerTile extends StatelessWidget {
     final subtitle = [
       if ((product.category ?? '').trim().isNotEmpty) product.category!.trim(),
       if ((product.sku ?? '').trim().isNotEmpty) product.sku!.trim(),
+      if ((product.barcode ?? '').trim().isNotEmpty) product.barcode!.trim(),
     ].join(' · ');
 
     return Opacity(
@@ -176,18 +179,15 @@ class _PickerTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
         child: Row(
           children: [
-            Container(
+            ProductImage(
+              imagePath: product.imagePath,
               width: 40,
               height: 40,
-              decoration: BoxDecoration(
-                color: AppColors.brand.withValues(alpha: 0.10),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Icon(
-                Icons.inventory_2_outlined,
-                color: AppColors.brand,
-                size: 20,
-              ),
+              borderRadius: BorderRadius.circular(12),
+              icon: Icons.inventory_2_outlined,
+              iconSize: 20,
+              iconColor: AppColors.brand,
+              backgroundColor: AppColors.brand.withValues(alpha: 0.10),
             ),
             const SizedBox(width: 11),
             Expanded(

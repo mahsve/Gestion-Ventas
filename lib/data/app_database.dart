@@ -11,7 +11,7 @@ class AppDatabase {
   final Database db;
 
   static const String fileName = 'inventario.db';
-  static const int schemaVersion = 1;
+  static const int schemaVersion = 2;
 
   static Future<AppDatabase> open({
     DatabaseFactory? factory,
@@ -28,9 +28,27 @@ class AppDatabase {
           await db.execute('PRAGMA foreign_keys = ON');
         },
         onCreate: _onCreate,
+        onUpgrade: _onUpgrade,
       ),
     );
     return AppDatabase._(db);
+  }
+
+  static Future<void> _onUpgrade(
+    Database db,
+    int oldVersion,
+    int newVersion,
+  ) async {
+    if (oldVersion < 2) {
+      final batch = db.batch();
+      batch.execute('ALTER TABLE products ADD COLUMN barcode TEXT');
+      batch.execute('ALTER TABLE products ADD COLUMN image_path TEXT');
+      batch.execute(
+        'CREATE UNIQUE INDEX idx_products_barcode '
+        'ON products (barcode) WHERE barcode IS NOT NULL',
+      );
+      await batch.commit(noResult: true);
+    }
   }
 
   static Future<void> _onCreate(Database db, int version) async {
@@ -49,6 +67,8 @@ class AppDatabase {
         name TEXT NOT NULL,
         category TEXT,
         sku TEXT,
+        barcode TEXT,
+        image_path TEXT,
         description TEXT,
         price_usd_cents INTEGER NOT NULL CHECK (price_usd_cents >= 0),
         cost_usd_cents INTEGER,
@@ -132,6 +152,10 @@ class AppDatabase {
       )
     ''');
 
+    batch.execute(
+      'CREATE UNIQUE INDEX idx_products_barcode '
+      'ON products (barcode) WHERE barcode IS NOT NULL',
+    );
     batch.execute(
       'CREATE INDEX idx_stock_movements_product '
       'ON stock_movements (product_id, created_at)',

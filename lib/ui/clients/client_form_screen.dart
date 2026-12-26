@@ -87,6 +87,7 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
         id = await controller.createClient(client);
       }
       if (!mounted) return;
+      maybeAutoBackup(context);
       navigator.pop(id);
       showSnackOn(
         messenger,

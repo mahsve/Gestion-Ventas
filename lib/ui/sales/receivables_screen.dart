@@ -6,6 +6,7 @@ import '../../core/formatters.dart';
 import '../../data/models.dart';
 import '../../state/sales_controller.dart';
 import '../../state/settings_controller.dart';
+import '../reminders/reminders_screen.dart';
 import '../widgets/common.dart';
 import '../widgets/sale_tile.dart';
 import 'sale_detail_screen.dart';
@@ -38,7 +39,25 @@ class ReceivablesScreen extends StatelessWidget {
     final debtors = debtorIds.length;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Cuentas por cobrar')),
+      appBar: AppBar(
+        title: const Text('Cuentas por cobrar'),
+        actions: [
+          IconButton(
+            tooltip: 'Recordatorios de pago',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const RemindersScreen()),
+            ),
+            icon: Badge.count(
+              count: debtors,
+              isLabelVisible: debtors > 0,
+              backgroundColor: AppColors.amber,
+              textColor: Colors.white,
+              child: const Icon(Icons.notifications_active_outlined),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: pending.isEmpty
           ? RefreshIndicator(
               onRefresh: salesController.load,

@@ -80,9 +80,11 @@ class HomeScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Mi negocio',
-                          style: TextStyle(
+                        Text(
+                          settings.businessName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
                             fontSize: 25,
                             fontWeight: FontWeight.w800,
                             color: AppColors.ink,

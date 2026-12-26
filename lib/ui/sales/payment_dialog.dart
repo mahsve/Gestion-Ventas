@@ -107,6 +107,7 @@ class _PaymentDialogState extends State<_PaymentDialog> {
         note: _noteController.text,
       );
       if (!mounted) return;
+      maybeAutoBackup(context);
       Navigator.of(context).pop(true);
     } catch (error) {
       if (!mounted) return;

@@ -21,6 +21,16 @@ class CatalogController extends ChangeNotifier {
   List<Product> get activeProducts =>
       _products.where((product) => product.active).toList();
 
+  /// Busca un producto activo por su código de barras exacto.
+  Product? findByBarcode(String code) {
+    final normalized = code.trim();
+    if (normalized.isEmpty) return null;
+    for (final product in _products) {
+      if (product.active && product.barcode == normalized) return product;
+    }
+    return null;
+  }
+
   List<Product> get lowStockProducts {
     final list = _products
         .where((product) => product.active && product.isLowStock)

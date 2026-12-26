@@ -8,6 +8,8 @@ import '../../data/bcv_rate_service.dart';
 import '../../data/exceptions.dart';
 import '../../state/settings_controller.dart';
 import '../widgets/common.dart';
+import 'backup_settings_card.dart';
+import 'reminder_settings_card.dart';
 
 /// Configuración de la tasa BCV y explicación del manejo de monedas.
 class SettingsScreen extends StatelessWidget {
@@ -54,6 +56,18 @@ class SettingsScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _editBusinessName(BuildContext context) async {
+    final settings = context.read<SettingsController>();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (_) => _BusinessNameDialog(initialValue: settings.businessName),
+    );
+    if (value == null || !context.mounted) return;
+    await settings.setBusinessName(value);
+    if (!context.mounted) return;
+    showAppSnack(context, 'Nombre del negocio actualizado.');
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsController>();
@@ -67,6 +81,69 @@ class SettingsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
         children: [
+          const SectionHeader(title: 'Negocio'),
+          const SizedBox(height: 10),
+          AppCard(
+            onTap: () => _editBusinessName(context),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFDCEFEC),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.storefront_outlined,
+                    size: 20,
+                    color: AppColors.brand,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Nombre del negocio',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        settings.businessName,
+                        style: const TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.edit_outlined,
+                  size: 20,
+                  color: AppColors.brand,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Se usa en el inicio y como firma en los recordatorios de pago.',
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.35,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 22),
           const SectionHeader(title: 'Tasa de cambio'),
           const SizedBox(height: 10),
           AppCard(
@@ -277,6 +354,14 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 22),
+          const SectionHeader(title: 'Recordatorios por WhatsApp'),
+          const SizedBox(height: 10),
+          const ReminderSettingsCard(),
+          const SizedBox(height: 22),
+          const SectionHeader(title: 'Respaldo en Google Drive'),
+          const SizedBox(height: 10),
+          const BackupSettingsCard(),
+          const SizedBox(height: 22),
           const SectionHeader(title: 'Monedas y funcionamiento'),
           const SizedBox(height: 10),
           const AppCard(
@@ -323,18 +408,18 @@ class SettingsScreen extends StatelessWidget {
                   icon: Icons.phone_iphone_rounded,
                   color: AppColors.success,
                   background: Color(0xFFDCFCE7),
-                  title: 'Datos solo en este dispositivo',
+                  title: 'Datos guardados en este dispositivo',
                   description:
-                      'Tu inventario, clientes, ventas y pagos se guardan localmente en una base SQLite. No se envían a ningún servidor.',
+                      'Tu inventario, clientes, ventas y pagos se guardan localmente en SQLite. Solo salen del teléfono si activas un respaldo en Google Drive o un envío por Green API.',
                 ),
                 Divider(height: 1),
                 _InfoPoint(
                   icon: Icons.info_outline_rounded,
                   color: Color(0xFF5B6768),
                   background: Color(0xFFE8EDED),
-                  title: 'Inventario App · Versión 1.0.0',
+                  title: 'Inventario App · Versión 1.1.0',
                   description:
-                      'Control de inventario, catálogo, clientes, ventas a crédito y cuentas por cobrar.',
+                      'Inventario, catálogo con fotos y códigos de barras, clientes, ventas a crédito, cuentas por cobrar, recordatorios por WhatsApp y respaldo en Google Drive.',
                 ),
               ],
             ),
@@ -580,6 +665,78 @@ class _ManualRateDialogState extends State<_ManualRateDialog> {
           onPressed: _submit,
           style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
           child: const Text('Guardar tasa'),
+        ),
+      ],
+    );
+  }
+}
+
+class _BusinessNameDialog extends StatefulWidget {
+  const _BusinessNameDialog({required this.initialValue});
+
+  final String initialValue;
+
+  @override
+  State<_BusinessNameDialog> createState() => _BusinessNameDialogState();
+}
+
+class _BusinessNameDialogState extends State<_BusinessNameDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialValue);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    Navigator.of(context).pop(_controller.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Nombre del negocio'),
+      content: Form(
+        key: _formKey,
+        child: TextFormField(
+          controller: _controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          maxLength: 60,
+          decoration: const InputDecoration(
+            labelText: 'Nombre *',
+            prefixIcon: Icon(Icons.storefront_outlined),
+            hintText: 'Ej.: Mi negocio',
+          ),
+          validator: (value) {
+            if ((value ?? '').trim().isEmpty) {
+              return 'Escribe un nombre o deja "Mi negocio".';
+            }
+            return null;
+          },
+          onFieldSubmitted: (_) => _submit(),
+        ),
+      ),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          style: TextButton.styleFrom(foregroundColor: const Color(0xFF5B6768)),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+          child: const Text('Guardar'),
         ),
       ],
     );

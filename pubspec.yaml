@@ -1,7 +1,7 @@
 name: inventario_app
 description: "Inventario, catálogo, clientes, ventas a crédito y tasa BCV."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.11.5
@@ -18,6 +18,15 @@ dependencies:
   http: ^1.7.0
   html: ^0.15.8
   intl: ^0.20.2
+  image_picker: ^1.2.4
+  image: ^4.15.1
+  path_provider: ^2.1.6
+  mobile_scanner: ^7.5.1
+  barcode_widget: ^2.0.5
+  url_launcher: ^6.3.3
+  google_sign_in: ^7.2.0
+  googleapis: ^19.0.0
+  extension_google_sign_in_as_googleapis_auth: ^3.0.0
 
 dev_dependencies:
   flutter_test:

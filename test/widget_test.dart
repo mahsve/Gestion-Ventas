@@ -1,9 +1,15 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inventario_app/app.dart';
 import 'package:inventario_app/data/app_database.dart';
+import 'package:inventario_app/data/backup_service.dart';
+import 'package:inventario_app/data/google_drive_service.dart';
 import 'package:inventario_app/data/inventory_repository.dart';
 import 'package:inventario_app/data/models.dart';
+import 'package:inventario_app/data/product_image_service.dart';
+import 'package:inventario_app/state/backup_controller.dart';
 import 'package:inventario_app/state/catalog_controller.dart';
 import 'package:inventario_app/state/clients_controller.dart';
 import 'package:inventario_app/state/sales_controller.dart';
@@ -23,6 +29,9 @@ void main() {
   late CatalogController catalog;
   late ClientsController clients;
   late SalesController sales;
+  late ProductImageService imageService;
+  late BackupController backup;
+  late Directory tempDir;
 
   setUp(() async {
     database = await AppDatabase.open(
@@ -35,12 +44,20 @@ void main() {
     catalog = CatalogController(repository);
     clients = ClientsController(repository);
     sales = SalesController(repository);
+    tempDir = await Directory.systemTemp.createTemp('inventario_widget_');
+    imageService = ProductImageService(tempDir);
+    backup = BackupController(
+      repository: repository,
+      backupService: BackupService(repository, imageService),
+      driveService: GoogleDriveService(),
+    );
 
     await Future.wait([
       settings.load(),
       catalog.load(),
       clients.load(),
       sales.load(),
+      backup.load(),
     ]);
     // Tasa reciente para que la sincronización automática no salga a la red.
     await settings.setManualRate(100);
@@ -51,7 +68,9 @@ void main() {
     catalog.dispose();
     clients.dispose();
     sales.dispose();
+    backup.dispose();
     await database.close();
+    if (await tempDir.exists()) await tempDir.delete(recursive: true);
   });
 
   Future<void> settle(WidgetTester tester) {
@@ -71,10 +90,12 @@ void main() {
     await tester.pumpWidget(
       MultiProvider(
         providers: [
+          Provider<ProductImageService>.value(value: imageService),
           ChangeNotifierProvider<SettingsController>.value(value: settings),
           ChangeNotifierProvider<CatalogController>.value(value: catalog),
           ChangeNotifierProvider<ClientsController>.value(value: clients),
           ChangeNotifierProvider<SalesController>.value(value: sales),
+          ChangeNotifierProvider<BackupController>.value(value: backup),
         ],
         child: const InventarioApp(),
       ),
@@ -169,7 +190,7 @@ void main() {
     await settle(tester);
 
     // 2. Agregar producto desde el catálogo.
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Agregar producto'));
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Agregar'));
     await settle(tester);
     await tester.tap(find.text('Harina 1 kg'));
     await settle(tester);

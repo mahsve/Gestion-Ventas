@@ -72,6 +72,8 @@ class Product {
     required this.name,
     this.category,
     this.sku,
+    this.barcode,
+    this.imagePath,
     this.description,
     required this.priceUsdCents,
     this.costUsdCents,
@@ -86,6 +88,11 @@ class Product {
   final String name;
   final String? category;
   final String? sku;
+  final String? barcode;
+
+  /// Ruta relativa (dentro de la carpeta de medios de la app) de la foto
+  /// optimizada del producto. `null` si no tiene imagen.
+  final String? imagePath;
   final String? description;
   final int priceUsdCents;
   final int? costUsdCents;
@@ -102,6 +109,8 @@ class Product {
     String? name,
     String? category,
     String? sku,
+    String? barcode,
+    String? imagePath,
     String? description,
     int? priceUsdCents,
     int? costUsdCents,
@@ -115,6 +124,8 @@ class Product {
       name: name ?? this.name,
       category: category ?? this.category,
       sku: sku ?? this.sku,
+      barcode: barcode ?? this.barcode,
+      imagePath: imagePath ?? this.imagePath,
       description: description ?? this.description,
       priceUsdCents: priceUsdCents ?? this.priceUsdCents,
       costUsdCents: costUsdCents ?? this.costUsdCents,
@@ -132,6 +143,8 @@ class Product {
       name: map['name'] as String,
       category: map['category'] as String?,
       sku: map['sku'] as String?,
+      barcode: map['barcode'] as String?,
+      imagePath: map['image_path'] as String?,
       description: map['description'] as String?,
       priceUsdCents: map['price_usd_cents'] as int,
       costUsdCents: map['cost_usd_cents'] as int?,
@@ -149,6 +162,8 @@ class Product {
       'name': name,
       'category': category,
       'sku': sku,
+      'barcode': barcode,
+      'image_path': imagePath,
       'description': description,
       'price_usd_cents': priceUsdCents,
       'cost_usd_cents': costUsdCents,

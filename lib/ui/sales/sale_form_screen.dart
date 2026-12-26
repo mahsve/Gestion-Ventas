@@ -14,6 +14,7 @@ import '../../state/clients_controller.dart';
 import '../../state/sales_controller.dart';
 import '../../state/settings_controller.dart';
 import '../clients/client_form_screen.dart';
+import '../scanner/barcode_scanner_screen.dart';
 import '../widgets/common.dart';
 import 'product_picker_sheet.dart';
 
@@ -86,26 +87,57 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
       rate: rate,
     );
     if (product == null || !mounted) return;
+    _addToCart(product);
+  }
 
+  void _addToCart(Product product) {
+    String? issue;
     setState(() {
       _formError = null;
       final index = _items.indexWhere((line) => line.product.id == product.id);
       if (index >= 0) {
         final line = _items[index];
         if (line.quantity >= product.stock) {
-          _formError =
-              'Solo hay ${product.stock} unidades de "${product.name}".';
+          issue = 'Solo hay ${product.stock} unidades de "${product.name}".';
         } else {
           line.quantity += 1;
         }
       } else if (product.stock > 0) {
         _items.add(_CartLine(product: product));
+      } else {
+        issue = '"${product.name}" no tiene stock disponible.';
       }
     });
 
-    if (_formError != null) {
-      showAppSnack(context, _formError!, isError: true);
+    if (issue != null) {
+      showAppSnack(context, issue!, isError: true);
     }
+  }
+
+  Future<void> _scanAndAddProduct() async {
+    if (_saving) return;
+    final code = await scanBarcode(context);
+    if (code == null || !mounted) return;
+
+    final normalized = code.trim();
+    final product = context.read<CatalogController>().findByBarcode(normalized);
+    if (product == null) {
+      showAppSnack(
+        context,
+        'No se encontró un producto activo con el código "$normalized".',
+        isError: true,
+      );
+      return;
+    }
+    if (product.stock <= 0) {
+      showAppSnack(
+        context,
+        '"${product.name}" no tiene stock disponible.',
+        isError: true,
+      );
+      return;
+    }
+    _addToCart(product);
   }
 
   void _increment(_CartLine line) {
@@ -257,6 +289,7 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
       );
       await catalog.load();
       if (!mounted) return;
+      maybeAutoBackup(context);
       navigator.pop();
       showSnackOn(messenger, 'Venta #$saleId registrada correctamente.');
     } catch (error) {
@@ -438,7 +471,10 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
                       icon: Icons.shopping_bag_outlined,
                       children: [
                         if (_items.isEmpty)
-                          _EmptyCart(onAdd: _saving ? null : _addProduct)
+                          _EmptyCart(
+                            onScan: _saving ? null : _scanAndAddProduct,
+                            onAdd: _saving ? null : _addProduct,
+                          )
                         else ...[
                           for (
                             var index = 0;
@@ -462,13 +498,41 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
                               const SizedBox(height: 9),
                           ],
                           const SizedBox(height: 12),
-                          OutlinedButton.icon(
-                            onPressed: _saving ? null : _addProduct,
-                            icon: const Icon(Icons.add_rounded, size: 19),
-                            label: const Text('Agregar otro producto'),
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size.fromHeight(46),
-                            ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: _saving
+                                      ? null
+                                      : _scanAndAddProduct,
+                                  icon: const Icon(
+                                    Icons.qr_code_scanner_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Escanear'),
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(0, 46),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: _saving ? null : _addProduct,
+                                  icon: const Icon(Icons.add_rounded, size: 19),
+                                  label: const Text('Agregar'),
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(0, 46),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ],
@@ -755,8 +819,9 @@ class _NoClientsNotice extends StatelessWidget {
 }
 
 class _EmptyCart extends StatelessWidget {
-  const _EmptyCart({required this.onAdd});
+  const _EmptyCart({required this.onScan, required this.onAdd});
 
+  final VoidCallback? onScan;
   final VoidCallback? onAdd;
 
   @override
@@ -796,7 +861,7 @@ class _EmptyCart extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'Selecciona del catálogo los productos que llevará el cliente.',
+            'Escanea el código de barras o selecciona los productos del catálogo.',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 12.5,
@@ -805,11 +870,32 @@ class _EmptyCart extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          OutlinedButton.icon(
-            onPressed: onAdd,
-            icon: const Icon(Icons.add_rounded, size: 19),
-            label: const Text('Agregar producto'),
-            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: onScan,
+                  icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                  label: const Text('Escanear'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: onAdd,
+                  icon: const Icon(Icons.add_rounded, size: 19),
+                  label: const Text('Agregar'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),

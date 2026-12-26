@@ -74,13 +74,32 @@ class InventoryRepository {
     if (product.minStock < 0) {
       throw const ValidationException('El stock mínimo no puede ser negativo.');
     }
+    final barcode = _normalizeBarcode(product.barcode);
 
     final timestamp = (now ?? DateTime.now()).toUtc().toIso8601String();
 
     return _db.transaction((txn) async {
+      if (barcode != null) {
+        final duplicate = await txn.query(
+          'products',
+          columns: ['name'],
+          where: 'barcode = ?',
+          whereArgs: [barcode],
+          limit: 1,
+        );
+        if (duplicate.isNotEmpty) {
+          throw ValidationException(
+            'El código de barras "$barcode" ya está asignado a '
+            '"${duplicate.first['name']}".',
+          );
+        }
+      }
+
       final id = await txn.insert('products', {
         ...product.toMap(),
         'name': name,
+        'barcode': barcode,
+        'image_path': _clean(product.imagePath),
         'created_at': timestamp,
         'updated_at': timestamp,
       });
@@ -114,6 +133,23 @@ class InventoryRepository {
     if (product.priceUsdCents < 0) {
       throw const ValidationException('El precio no puede ser negativo.');
     }
+    final barcode = _normalizeBarcode(product.barcode);
+
+    if (barcode != null) {
+      final duplicate = await _db.query(
+        'products',
+        columns: ['name'],
+        where: 'barcode = ? AND id != ?',
+        whereArgs: [barcode, id],
+        limit: 1,
+      );
+      if (duplicate.isNotEmpty) {
+        throw ValidationException(
+          'El código de barras "$barcode" ya está asignado a '
+          '"${duplicate.first['name']}".',
+        );
+      }
+    }
 
     final timestamp = (now ?? DateTime.now()).toUtc().toIso8601String();
     final updated = await _db.update(
@@ -122,6 +158,8 @@ class InventoryRepository {
         'name': name,
         'category': _clean(product.category),
         'sku': _clean(product.sku),
+        'barcode': barcode,
+        'image_path': _clean(product.imagePath),
         'description': _clean(product.description),
         'price_usd_cents': product.priceUsdCents,
         'cost_usd_cents': product.costUsdCents,
@@ -646,6 +684,62 @@ class InventoryRepository {
         whereArgs: [saleId],
       );
     });
+  }
+
+  /// Exporta todas las tablas para respaldos (JSON).
+  ///
+  /// Excluye claves sensibles como el token de Green API. Las imágenes de
+  /// productos se agregan en [BackupService], no aquí.
+  Future<Map<String, dynamic>> exportBackupSnapshot() async {
+    const tables = [
+      'products',
+      'clients',
+      'sales',
+      'sale_items',
+      'payments',
+      'stock_movements',
+    ];
+    final data = <String, dynamic>{};
+    final counts = <String, int>{};
+
+    for (final table in tables) {
+      final rows = await _db.query(table, orderBy: 'id ASC');
+      data[table] = rows;
+      counts[table] = rows.length;
+    }
+
+    // El token de Green API nunca debe viajar a Google Drive.
+    const excludedSettings = {'green_api_token'};
+    final settingRows = await _db.query('settings', orderBy: 'key ASC');
+    data['settings'] = {
+      for (final row in settingRows)
+        if (!excludedSettings.contains(row['key']))
+          row['key'] as String: row['value'] as String,
+    };
+
+    return {
+      'app': 'inventario_app',
+      'schema_version': AppDatabase.schemaVersion,
+      'exported_at': DateTime.now().toUtc().toIso8601String(),
+      'counts': counts,
+      'data': data,
+    };
+  }
+
+  String? _normalizeBarcode(String? value) {
+    final trimmed = value?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    if (trimmed.length > 64) {
+      throw const ValidationException(
+        'El código de barras no puede superar los 64 caracteres.',
+      );
+    }
+    if (trimmed.codeUnits.any((unit) => unit < 32 || unit > 126)) {
+      throw const ValidationException(
+        'El código de barras contiene caracteres no válidos.',
+      );
+    }
+    return trimmed;
   }
 
   String? _clean(String? value) {

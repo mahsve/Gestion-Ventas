@@ -1,7 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:inventario_app/data/app_database.dart';
 import 'package:inventario_app/data/bcv_rate_service.dart';
 import 'package:inventario_app/data/exceptions.dart';
+import 'package:inventario_app/data/green_api_service.dart';
 import 'package:inventario_app/data/inventory_repository.dart';
 import 'package:inventario_app/data/models.dart';
 import 'package:inventario_app/state/catalog_controller.dart';
@@ -206,6 +211,89 @@ void main() {
       catalog.dispose();
       clients.dispose();
       sales.dispose();
+    });
+  });
+
+  group('SettingsController: negocio y Green API', () {
+    test('guarda nombre del negocio y lo restaura', () async {
+      final controller = SettingsController(repository, FakeBcvRateService());
+      await controller.load();
+      expect(controller.businessName, 'Mi negocio');
+
+      await controller.setBusinessName('  Bodega Ana  ');
+      expect(controller.businessName, 'Bodega Ana');
+
+      final reloaded = SettingsController(repository, FakeBcvRateService());
+      await reloaded.load();
+      expect(reloaded.businessName, 'Bodega Ana');
+
+      await reloaded.setBusinessName('   ');
+      expect(reloaded.businessName, 'Mi negocio');
+
+      controller.dispose();
+      reloaded.dispose();
+    });
+
+    test('valida, guarda, usa y limpia credenciales de Green API', () async {
+      late http.Request captured;
+      final fakeClient = MockClient((request) async {
+        captured = request;
+        return http.Response(jsonEncode({'idMessage': 'MSG-1'}), 200);
+      });
+      final controller = SettingsController(
+        repository,
+        FakeBcvRateService(),
+        greenApiService: GreenApiService(client: fakeClient),
+      );
+      await controller.load();
+      expect(controller.hasGreenApi, isFalse);
+
+      await expectLater(
+        () => controller.sendGreenApiMessage(
+          phoneDigits: '584141234567',
+          message: 'Hola',
+        ),
+        throwsA(isA<ValidationException>()),
+      );
+      await expectLater(
+        controller.saveGreenApiConfig(idInstance: 'abc', apiToken: 'token'),
+        throwsA(isA<ValidationException>()),
+      );
+      await expectLater(
+        controller.saveGreenApiConfig(idInstance: '123', apiToken: '   '),
+        throwsA(isA<ValidationException>()),
+      );
+
+      await controller.saveGreenApiConfig(
+        idInstance: ' 1101000000 ',
+        apiToken: ' token-secreto ',
+      );
+      expect(controller.hasGreenApi, isTrue);
+      expect(controller.greenApiIdInstance, '1101000000');
+
+      final messageId = await controller.sendGreenApiMessage(
+        phoneDigits: '584141234567',
+        message: 'Hola Luis',
+      );
+      expect(messageId, 'MSG-1');
+      expect(captured.url.toString(), contains('/waInstance1101000000/'));
+      expect(jsonDecode(captured.body)['chatId'], '584141234567@c.us');
+
+      final reloaded = SettingsController(
+        repository,
+        FakeBcvRateService(),
+        greenApiService: GreenApiService(client: fakeClient),
+      );
+      await reloaded.load();
+      expect(reloaded.hasGreenApi, isTrue);
+      expect(reloaded.greenApiToken, 'token-secreto');
+
+      await reloaded.clearGreenApiConfig();
+      expect(reloaded.hasGreenApi, isFalse);
+      expect((await repository.getSettings())['green_api_token'], '');
+
+      controller.dispose();
+      reloaded.dispose();
     });
   });
 }

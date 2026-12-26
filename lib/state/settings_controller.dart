@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/bcv_rate_service.dart';
 import '../data/exceptions.dart';
+import '../data/green_api_service.dart';
 import '../data/inventory_repository.dart';
 
 /// Estado de la tasa de cambio y configuración general.
@@ -9,15 +10,25 @@ import '../data/inventory_repository.dart';
 /// La tasa se guarda en la base local para que la app funcione sin conexión.
 /// Se actualiza desde el BCV y, como contingencia, permite ingreso manual.
 class SettingsController extends ChangeNotifier {
-  SettingsController(this._repository, this._bcvService);
+  SettingsController(
+    this._repository,
+    this._bcvService, {
+    GreenApiService? greenApiService,
+  }) : _greenApi = greenApiService ?? GreenApiService();
 
   final InventoryRepository _repository;
   final BcvRateService _bcvService;
+  final GreenApiService _greenApi;
 
   static const String rateKey = 'bcv_rate';
   static const String updatedAtKey = 'bcv_rate_updated_at';
   static const String valueDateKey = 'bcv_rate_value_date';
   static const String sourceKey = 'bcv_rate_source';
+  static const String businessNameKey = 'business_name';
+  static const String greenApiIdKey = 'green_api_id_instance';
+  static const String greenApiTokenKey = 'green_api_token';
+
+  static const String defaultBusinessName = 'Mi negocio';
 
   static const Duration staleAfter = Duration(hours: 6);
 
@@ -25,6 +36,9 @@ class SettingsController extends ChangeNotifier {
   DateTime? _updatedAt;
   DateTime? _valueDate;
   String _source = 'bcv';
+  String _businessName = defaultBusinessName;
+  String _greenApiIdInstance = '';
+  String _greenApiToken = '';
   bool _syncing = false;
   bool _loading = true;
   String? _errorMessage;
@@ -40,6 +54,16 @@ class SettingsController extends ChangeNotifier {
   bool get syncing => _syncing;
   bool get loading => _loading;
   String? get errorMessage => _errorMessage;
+
+  String get businessName {
+    final trimmed = _businessName.trim();
+    return trimmed.isEmpty ? defaultBusinessName : trimmed;
+  }
+
+  bool get hasGreenApi =>
+      _greenApiIdInstance.trim().isNotEmpty && _greenApiToken.trim().isNotEmpty;
+  String get greenApiIdInstance => _greenApiIdInstance;
+  String get greenApiToken => _greenApiToken;
 
   bool get isStale {
     final updated = _updatedAt;
@@ -57,6 +81,11 @@ class SettingsController extends ChangeNotifier {
       _updatedAt = DateTime.tryParse(settings[updatedAtKey] ?? '');
       _valueDate = DateTime.tryParse(settings[valueDateKey] ?? '');
       _source = settings[sourceKey] ?? 'bcv';
+      _businessName = (settings[businessNameKey] ?? '').trim().isEmpty
+          ? defaultBusinessName
+          : settings[businessNameKey]!.trim();
+      _greenApiIdInstance = settings[greenApiIdKey] ?? '';
+      _greenApiToken = settings[greenApiTokenKey] ?? '';
     } finally {
       _loading = false;
       _notify();
@@ -139,6 +168,61 @@ class SettingsController extends ChangeNotifier {
       sourceKey: 'manual',
     });
     _notify();
+  }
+
+  /// Nombre del negocio usado en el inicio y en los recordatorios.
+  Future<void> setBusinessName(String value) async {
+    final trimmed = value.trim();
+    _businessName = trimmed.isEmpty ? defaultBusinessName : trimmed;
+    await _repository.setSetting(businessNameKey, _businessName);
+    _notify();
+  }
+
+  /// Guarda credenciales de Green API para el envío automático opcional.
+  Future<void> saveGreenApiConfig({
+    required String idInstance,
+    required String apiToken,
+  }) async {
+    final id = idInstance.trim();
+    final token = apiToken.trim();
+    if (id.isEmpty || !RegExp(r'^\d+$').hasMatch(id)) {
+      throw const ValidationException(
+        'El IdInstance de Green API debe contener solo números.',
+      );
+    }
+    if (token.isEmpty) {
+      throw const ValidationException('El ApiToken es obligatorio.');
+    }
+
+    _greenApiIdInstance = id;
+    _greenApiToken = token;
+    await _repository.setSettings({greenApiIdKey: id, greenApiTokenKey: token});
+    _notify();
+  }
+
+  Future<void> clearGreenApiConfig() async {
+    _greenApiIdInstance = '';
+    _greenApiToken = '';
+    await _repository.setSettings({greenApiIdKey: '', greenApiTokenKey: ''});
+    _notify();
+  }
+
+  /// Envía un mensaje por Green API usando las credenciales guardadas.
+  Future<String> sendGreenApiMessage({
+    required String phoneDigits,
+    required String message,
+  }) {
+    if (!hasGreenApi) {
+      throw const ValidationException(
+        'Configura Green API en Ajustes para usar el envío automático.',
+      );
+    }
+    return _greenApi.sendMessage(
+      idInstance: _greenApiIdInstance,
+      apiToken: _greenApiToken,
+      phoneDigits: phoneDigits,
+      message: message,
+    );
   }
 
   void clearError() {

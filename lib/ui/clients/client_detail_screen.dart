@@ -7,6 +7,7 @@ import '../../data/models.dart';
 import '../../state/clients_controller.dart';
 import '../../state/sales_controller.dart';
 import '../../state/settings_controller.dart';
+import '../reminders/reminder_sheet.dart';
 import '../sales/payment_dialog.dart';
 import '../sales/sale_detail_screen.dart';
 import '../sales/sale_form_screen.dart';
@@ -122,6 +123,14 @@ class _ClientDetailScreenState extends State<ClientDetailScreen> {
               icon: const Icon(Icons.add_shopping_cart_rounded),
               label: const Text('Nueva venta'),
             ),
+            if (debtUsdCents > 0) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () => showReminderSheet(context, client: client),
+                icon: const Icon(Icons.chat_rounded, size: 19),
+                label: const Text('Enviar recordatorio por WhatsApp'),
+              ),
+            ],
             if (pendingSales.isNotEmpty) ...[
               const SizedBox(height: 24),
               SectionHeader(

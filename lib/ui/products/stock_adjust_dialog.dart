@@ -7,6 +7,7 @@ import '../../core/money.dart';
 import '../../data/exceptions.dart';
 import '../../data/models.dart';
 import '../../state/catalog_controller.dart';
+import '../widgets/common.dart';
 
 /// Abre el diálogo para registrar una entrada o salida manual de inventario.
 /// Devuelve `true` si el ajuste se guardó.
@@ -76,6 +77,7 @@ class _StockAdjustDialogState extends State<_StockAdjustDialog> {
         reason: _reasonController.text,
       );
       if (!mounted) return;
+      maybeAutoBackup(context);
       Navigator.of(context).pop(true);
     } catch (error) {
       if (!mounted) return;
